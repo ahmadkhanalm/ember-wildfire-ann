@@ -71,7 +71,8 @@ function terrain(zone, proj) {
           if (u >= 0 && u < src.width && v >= 0 && v < src.height) {
             out[y * c.width + x + j] = input[(v | 0) * src.width + (u | 0)];
             // Fade into the ocean color at the edge of the antimeridian crop.
-            if (u < 120) dst.data[(y * c.width + x + j) * 4 + 3] = 255 * u / 120;
+            if (u < 120)
+              dst.data[(y * c.width + x + j) * 4 + 3] = (255 * u) / 120;
           }
           u += du;
           v += dv;
@@ -84,7 +85,7 @@ function terrain(zone, proj) {
     return c;
   }));
 }
-function SearchBox({ cells, names, onPick }) {
+function SearchBox({ cells, names, onPick, live }) {
   const [q, setQ] = useState(""),
     [open, setOpen] = useState(false);
   const query = q.trim().toLowerCase();
@@ -97,7 +98,8 @@ function SearchBox({ cells, names, onPick }) {
     .sort(
       (a, b) =>
         Number(b.state.toLowerCase() === query) -
-          Number(a.state.toLowerCase() === query) || b.prob - a.prob,
+          Number(a.state.toLowerCase() === query) ||
+        (b.prob ?? -1) - (a.prob ?? -1),
     )
     .slice(0, 40);
   function choose(c) {
@@ -142,7 +144,9 @@ function SearchBox({ cells, names, onPick }) {
           <div className="results floating">
             <small>
               {results.length
-                ? "Highest risk matches"
+                ? live
+                  ? "Select a grid cell"
+                  : "Highest risk matches"
                 : "No matching cells for this date"}
             </small>
             {results.map((c) => (
@@ -154,7 +158,7 @@ function SearchBox({ cells, names, onPick }) {
                     {c.id} · {coord(c)}
                   </small>
                 </span>
-                <b>{probability(c.prob)}</b>
+                <b>{c.prob == null ? "" : probability(c.prob)}</b>
               </button>
             ))}
           </div>
@@ -164,7 +168,14 @@ function SearchBox({ cells, names, onPick }) {
   );
 }
 const reset = { x: 0, y: 0, k: 1 };
-export default function MapView({ geo, names, cells, current, onPick }) {
+export default function MapView({
+  geo,
+  names,
+  cells,
+  current,
+  onPick,
+  live = false,
+}) {
   const [zone, setZone] = useState(region(current)),
     [view, setView] = useState(reset),
     [mode, setMode] = useState("Risk"),
@@ -243,7 +254,9 @@ export default function MapView({ geo, names, cells, current, onPick }) {
     setView(reset);
     setHover(null);
     onPick(
-      cells.filter((c) => region(c) === z).sort((a, b) => b.prob - a.prob)[0],
+      cells
+        .filter((c) => region(c) === z)
+        .sort((a, b) => (b.prob ?? -1) - (a.prob ?? -1))[0],
     );
   }
   const left = w / 2 + view.x - (W * s) / 2,
@@ -252,15 +265,28 @@ export default function MapView({ geo, names, cells, current, onPick }) {
     py = (p) => p[1] * s + top;
   const label = points.find((c) => c.id === hover?.id) || active;
   const observed = mode === "Reports";
-  const line = observed
-    ? { Reported: "#e05430", "No report": "#788591" }
-    : { Low: colors.LOW, Watch: colors.WATCH, High: colors.HIGH };
+  const line = live
+    ? {
+        Unscored: "#668089",
+        Low: colors.LOW,
+        Watch: colors.WATCH,
+        High: colors.HIGH,
+      }
+    : observed
+      ? { Reported: "#e05430", "No report": "#788591" }
+      : { Low: colors.LOW, Watch: colors.WATCH, High: colors.HIGH };
   const radius = (c) =>
     Math.max(
       2.1,
       Math.min(
         8,
-        (observed ? (c.actual ? 6.5 : 3) : 3 + 4 * c.prob) *
+        (c.prob == null
+          ? 4.5
+          : observed
+            ? c.actual
+              ? 6.5
+              : 3
+            : 3 + 4 * c.prob) *
           scale *
           Math.sqrt(view.k),
       ),
@@ -340,10 +366,10 @@ export default function MapView({ geo, names, cells, current, onPick }) {
                 ? c.actual
                   ? line.Reported
                   : line["No report"]
-                : colors[c.tier]
+                : (colors[c.tier] ?? "#668089")
             }
             fillOpacity={
-              observed ? (c.actual ? 0.94 : 0.5) : 0.65 + 0.32 * c.prob
+              observed ? (c.actual ? 0.94 : 0.5) : 0.65 + 0.32 * (c.prob ?? 0)
             }
             onPointerEnter={(e) => {
               if (e.pointerType === "mouse") setHover(c);
@@ -393,7 +419,7 @@ export default function MapView({ geo, names, cells, current, onPick }) {
                   ? active.actual
                     ? line.Reported
                     : line["No report"]
-                  : colors[active.tier]
+                  : (colors[active.tier] ?? "#668089")
               }
             />
           </g>
@@ -413,26 +439,34 @@ export default function MapView({ geo, names, cells, current, onPick }) {
               ? label.actual
                 ? "Reported"
                 : "No report"
-              : probability(label.prob)}
+              : label.prob == null
+                ? label.id
+                : probability(label.prob)}
           </strong>
         </div>
       )}
       <div className="mapTop">
-        <SearchBox cells={cells} names={names} onPick={pick} />
-        <div className="modes floating">
-          {["Risk", "Reports"].map((m) => (
-            <button
-              key={m}
-              aria-pressed={m === mode}
-              onClick={() => {
-                setMode(m);
-                setHover(null);
-              }}
-            >
-              {m === "Risk" ? "Predicted" : "Observed"}
-            </button>
-          ))}
-        </div>
+        <SearchBox live={live} cells={cells} names={names} onPick={pick} />
+        {live ? (
+          <span className="liveBadge floating">
+            <i /> Live inputs
+          </span>
+        ) : (
+          <div className="modes floating">
+            {["Risk", "Reports"].map((m) => (
+              <button
+                key={m}
+                aria-pressed={m === mode}
+                onClick={() => {
+                  setMode(m);
+                  setHover(null);
+                }}
+              >
+                {m === "Risk" ? "Predicted" : "Observed"}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       <div className="controls floating">
         <button
@@ -461,7 +495,7 @@ export default function MapView({ geo, names, cells, current, onPick }) {
       </div>
       <div className="mapBottom">
         <div className="legend floating">
-          <b>{observed ? "Discovery" : "Risk level"}</b>
+          {!live && <b>{observed ? "Discovery" : "Risk level"}</b>}
           {Object.entries(line).map(([l, color]) => (
             <span key={l}>
               <i style={{ background: color }} />

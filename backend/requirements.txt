@@ -7,3 +7,6 @@ pyarrow==24.0.0
 fastapi==0.136.1
 uvicorn==0.48.0
 httpx>=0.28,<1
+shapely==2.2.0
+pyproj==3.7.2
+pyshp==2.3.1

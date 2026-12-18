@@ -17,6 +17,7 @@ import {
   Thermometer,
   Download,
   X,
+  Radio,
   Cpu,
   History,
   ChevronDown,
@@ -24,6 +25,7 @@ import {
 import { line, curveMonotoneX } from "d3-shape";
 import "@fontsource-variable/manrope";
 import "./style.css";
+import Live from "./Live";
 import MapView from "./MapView";
 import {
   percent,
@@ -481,10 +483,10 @@ function Guide({ model, close }) {
         </p>
         <h3>How does inference work?</h3>
         <p>
-          Five frozen neural networks process 159 archived features locally.
-          Inputs end seven days before the window starts. The app averages and
-          calibrates the predictions. The chart tracks successive window starts,
-          not daily fire counts.
+          Five frozen neural networks process 159 features locally. Inputs end
+          seven days before the window starts. The app averages and calibrates
+          the predictions. The chart tracks successive window starts, not daily
+          fire counts.
         </p>
         <h3>Risk levels</h3>
         <p>
@@ -492,7 +494,15 @@ function Guide({ model, close }) {
           {percent(model.watch_band[1], 2)}. Watch covers the values in between.
           Low still carries risk.
         </p>
-        <h3>Historical research only</h3>
+        <h3>Live forecast</h3>
+        <p>
+          Choose a grid cell and run the model. The server requests recent
+          conditions for the selected area. The window starts seven days after
+          the latest complete weather day. Gray markers have no current score.
+          Daymet is missing and the incident source differs from training. The
+          historical accuracy does not apply.
+        </p>
+        <h3>Historical explorer</h3>
         <p>
           The available window starts run from {short(model.start, true)} to{" "}
           {short(model.end, true)}. Missing cells lack eligible data. A missing
@@ -521,7 +531,16 @@ function App() {
   const [error, setError] = useState(""),
     [guide, setGuide] = useState(false),
     [playing, setPlaying] = useState(false),
-    [page, setPage] = useState("map");
+    [page, setPage] = useState(location.hash === "#live" ? "live" : "map");
+  useEffect(() => {
+    function navigate() {
+      setPage(location.hash === "#live" ? "live" : location.hash === "#model" ? "model" : "map");
+      setPlaying(false);
+    }
+    navigate();
+    window.addEventListener("hashchange", navigate);
+    return () => window.removeEventListener("hashchange", navigate);
+  }, []);
   const fail = (e) => {
     if (e.name !== "AbortError") {
       setError(e.message);
@@ -590,12 +609,14 @@ function App() {
         <nav>
           {[
             ["map", MapIcon, "Risk explorer"],
+            ["live", Radio, "Live forecast"],
             ["model", ChartNoAxesCombined, "Performance"],
           ].map(([key, Icon, label]) => (
             <button
               key={key}
               onClick={() => {
                 setPage(key);
+                location.hash = key;
                 setPlaying(false);
               }}
               aria-current={page === key ? "page" : undefined}
@@ -677,6 +698,9 @@ function App() {
               />
             )}
           </main>
+          {page === "live" && (
+            <Live geo={geo} names={names} initialId={id} model={model} />
+          )}
           {page === "model" && <Performance model={model} />}
         </>
       )}

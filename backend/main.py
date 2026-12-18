@@ -1,4 +1,4 @@
-"""Local weekly risk API over historical, dated feature snapshots."""
+"""Local weekly risk API with separate historical and experimental live routes."""
 import os
 from contextlib import asynccontextmanager
 from datetime import date as Day, timedelta
@@ -11,6 +11,7 @@ import torch
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.staticfiles import StaticFiles
 
+from .live import router as live_router
 from .inference import Ensemble, read_json, verify_file
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -120,7 +121,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Ember · Weekly wildfire discovery risk", version="1.0", lifespan=lifespan,
-              description="Local inference from historical features. No live warnings.")
+              description="Historical replay and experimental near-real-time inputs. No emergency warnings.")
 
 
 @app.get("/api/health")
@@ -163,6 +164,8 @@ def detail(request: Request, cell_id: str, date: DateQuery):
         },
     }
 
+
+app.include_router(live_router)
 
 dist = ROOT / "frontend/dist"
 if (dist / "index.html").is_file():

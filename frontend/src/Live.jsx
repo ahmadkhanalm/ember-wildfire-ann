@@ -1,0 +1,285 @@
+import React, { useEffect, useState } from "react";
+import {
+  Radio,
+  MapPin,
+  Thermometer,
+  Droplets,
+  CloudRain,
+  Wind,
+  ArrowRight,
+  LoaderCircle,
+  Info,
+  CalendarDays,
+} from "lucide-react";
+import MapView from "./MapView";
+import { read, coord, range, short, probability, percent } from "./shared";
+
+export default function Live({ geo, names, initialId, model }) {
+  const [grid, setGrid] = useState([]),
+    [id, select] = useState(initialId);
+  const [result, setResult] = useState(null),
+    [pending, setPending] = useState(null);
+  const [error, setError] = useState(""),
+    [clock, setClock] = useState(Date.now());
+  useEffect(() => {
+    const controller = new AbortController();
+    read("/api/live/grid", controller.signal)
+      .then(setGrid)
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(e.message);
+      });
+    return () => controller.abort();
+  }, []);
+  useEffect(() => {
+    const timer = setInterval(
+      () => setClock(Date.now()),
+      pending ? 1000 : 30000,
+    );
+    return () => clearInterval(timer);
+  }, [pending]);
+  async function forecast() {
+    const now = Date.now();
+    setClock(now);
+    setPending({ id, time: now });
+    setError("");
+    setResult(null);
+    try {
+      const response = await fetch("/api/live/cell/" + encodeURIComponent(id), {
+        cache: "no-store",
+      });
+      const body = await response.json();
+      if (!response.ok) throw Error(body.detail || "No forecast available.");
+      setClock(Date.now());
+      setResult(body);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setPending(null);
+    }
+  }
+  if (!grid.length)
+    return <div className="notice">{error || "Loading model grid…"}</div>;
+  const expired = result && clock >= Date.parse(result.expires_utc);
+  const currentScore = result?.id === id && !expired ? result : null;
+  const current = grid.find((c) => c.id === id);
+  const points = grid.map((c) =>
+    c.id === currentScore?.id ? { ...c, ...currentScore } : c,
+  );
+  const s = currentScore,
+    weather = s?.weather;
+  const running = pending?.id === id;
+  return (
+    <main className="workspace live">
+      <div className="left">
+        <MapView
+          geo={geo}
+          names={names}
+          cells={points}
+          current={current}
+          live
+          onPick={(c) => {
+            select(c.id);
+            setError("");
+          }}
+        />
+        <div className="timeline liveTimeline">
+          <CalendarDays size={21} />
+          <div>
+            <small>{s ? "Forecast window" : "Seven-day outlook"}</small>
+            <strong>{s ? range(s.date) : "Select a cell to forecast"}</strong>
+          </div>
+          <div className="liveExplanation">
+            {s
+              ? "Inputs through " + short(s.input_end, true) + " UTC"
+              : "The forecast starts seven days after the last complete weather day."}
+          </div>
+        </div>
+      </div>
+      <aside aria-live="polite">
+        <section>
+          <div className="row">
+            <div className="eyebrow">
+              <MapPin size={15} /> Selected area
+            </div>
+            <span className="experiment">Experimental</span>
+          </div>
+          <h1>{names[current.state]}</h1>
+          <div className="meta">
+            {coord(current)} · {id}
+          </div>
+          {!s && (
+            <button
+              className="runForecast"
+              disabled={!!pending}
+              onClick={forecast}
+            >
+              {pending ? (
+                <LoaderCircle className="spinning" size={17} />
+              ) : (
+                <Radio size={18} />
+              )}
+              {running
+                ? "Fetching inputs · " +
+                  Math.max(0, Math.floor((clock - pending.time) / 1000)) +
+                  "s"
+                : pending
+                  ? "Finishing previous request"
+                  : "Run live forecast"}
+              {!pending && <ArrowRight size={17} />}
+            </button>
+          )}
+          {error && <p role="alert">{error}</p>}
+          {expired && result?.id === id && (
+            <p>Inputs expired. Run again for a fresh forecast.</p>
+          )}
+        </section>
+        {s ? (
+          <>
+            <section>
+              <div className="row">
+                <h3>Weekly model score</h3>
+                <small>
+                  {s.cached ? "Cached" : "Computed"} ·{" "}
+                  {s.requested_utc.slice(11, 16)} UTC
+                </small>
+              </div>
+              <div className="prob">
+                <strong>
+                  {probability(s.prob).slice(0, -1)}
+                  <span>%</span>
+                </strong>
+                <span className={"tag " + s.tier}>
+                  <i />
+                  {s.tier === "HIGH"
+                    ? "High risk"
+                    : s.tier === "LOW"
+                      ? "Low risk"
+                      : "Watch"}
+                </span>
+              </div>
+              <div
+                className="scale"
+                style={{
+                  gridTemplateColumns:
+                    model.watch_band[0] +
+                    "fr " +
+                    (model.watch_band[1] - model.watch_band[0]) +
+                    "fr " +
+                    (1 - model.watch_band[1]) +
+                    "fr",
+                }}
+              >
+                <div />
+                <div />
+                <div />
+                <b style={{ left: percent(s.prob) }} />
+              </div>
+              <div className="row ticks">
+                <span>0%</span>
+                <span>100%</span>
+              </div>
+              <small>At least one reported discovery · {range(s.date)}</small>
+            </section>
+            <section>
+              <div className="row">
+                <h3>NASA POWER</h3>
+                <span className="muted">{short(s.input_end, true)}</span>
+              </div>
+              <div className="weather">
+                {[
+                  [Thermometer, "Max temp", weather.temp_c, "°C"],
+                  [Wind, "Wind speed", weather.wind_ms, " m/s"],
+                  [Droplets, "Humidity", weather.humidity_pct, "%"],
+                  [CloudRain, "Precipitation", weather.precip_mm, " mm"],
+                ].map(([Icon, label, value, unit]) => (
+                  <div key={label}>
+                    <Icon />
+                    <div>
+                      <small>{label}</small>
+                      <b>{value.toFixed(1) + unit}</b>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+            <section className="feeds">
+              <h3>Source coverage</h3>
+              <div className="row">
+                <span>USDM drought · {short(s.drought_date)}</span>
+                <b>{percent(s.drought_fraction)} D1+</b>
+              </div>
+              <div className="row">
+                <span>WFIGS reports · 30 days</span>
+                <b>{s.incidents_30}</b>
+              </div>
+              <div className="row">
+                <span>Imputed features</span>
+                <b>
+                  {s.missing.length} of {s.features}
+                </b>
+              </div>
+              {s.solar_proxy_days > 0 && (
+                <small>
+                  Solar fallback from{" "}
+                  <a
+                    target="_blank"
+                    rel="noreferrer"
+                    href="https://open-meteo.com/"
+                  >
+                    Open-Meteo
+                  </a>{" "}
+                  · {s.solar_proxy_days} days
+                </small>
+              )}
+              <details>
+                <summary>Input details</summary>
+                <p>
+                  Requested {short(s.requested_utc.slice(0, 10), true)} at{" "}
+                  {s.requested_utc.slice(11, 16)} UTC. Cached for up to three
+                  hours.
+                </p>
+                <small>Missing values use training medians</small>
+                <ul>
+                  {s.missing.map((n) => (
+                    <li key={n}>{n}</li>
+                  ))}
+                </ul>
+              </details>
+            </section>
+          </>
+        ) : (
+          <section className="feeds intro">
+            <h3>{running ? "Building the input vector" : "How it works"}</h3>
+            <p>
+              {running
+                ? "Checking weather, drought and wildfire reports. The first request can take a minute or more."
+                : "Choose a marker or search by state. Ember sends the selected area to public data providers. Only the selected cell gets a score."}
+            </p>
+            {[
+              "NASA POWER weather",
+              "US Drought Monitor",
+              "NIFC wildfire reports",
+              "Five frozen neural networks",
+            ].map((label, i) => (
+              <div className="row" key={i}>
+                <span>{label}</span>
+                <b>{["30 days", "Weekly", "Up to 730 days", "Local CPU"][i]}</b>
+              </div>
+            ))}
+          </section>
+        )}
+        <section className="caution">
+          <Info size={17} />
+          <div>
+            <h3>Research use only</h3>
+            <p>
+              Live accuracy is unknown. Daymet inputs are unavailable and WFIGS
+              reports differ from the training records. Do not use for emergency
+              decisions.
+            </p>
+          </div>
+        </section>
+      </aside>
+    </main>
+  );
+}
