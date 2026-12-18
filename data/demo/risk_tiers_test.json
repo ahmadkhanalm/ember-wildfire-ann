@@ -1,0 +1,47 @@
+{
+ "rule": {
+  "threshold": 0.4776058428381623,
+  "watch_band": [
+   0.2996745936964692,
+   0.6555370919798554
+  ],
+  "chosen_on": "2021 calibrate",
+  "target_coverage": 0.8
+ },
+ "metrics": {
+  "all cells (forced yes/no)": {
+   "F1": 0.7703199149429063,
+   "precision": 0.7827382311711034,
+   "recall": 0.7582894835367555,
+   "balanced_acc": 0.8253510227911709,
+   "accuracy": 0.8470443307218062
+  },
+  "firm HIGH/LOW cells only": {
+   "F1": 0.8479330015778613,
+   "precision": 0.8660078541819553,
+   "recall": 0.8305972207690917,
+   "balanced_acc": 0.8874301941083924,
+   "accuracy": 0.909878493352093
+  }
+ },
+ "tiers": [
+  {
+   "tier": "HIGH",
+   "share_of_cells": 0.2321891352026572,
+   "actual_fire_rate": 0.8660078541819553,
+   "share_of_all_fires": 0.5944500793040306
+  },
+  {
+   "tier": "WATCH",
+   "share_of_cells": 0.19972599112349396,
+   "actual_fire_rate": 0.4815107304054093,
+   "share_of_all_fires": 0.2843100549342083
+  },
+  {
+   "tier": "LOW",
+   "share_of_cells": 0.5680848736738489,
+   "actual_fire_rate": 0.0721905842774051,
+   "share_of_all_fires": 0.12123986576176116
+  }
+ ]
+}

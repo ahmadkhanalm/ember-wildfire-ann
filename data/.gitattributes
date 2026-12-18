@@ -1,0 +1,2 @@
+# Frozen bundle files must keep their original SHA-256 on every OS.
+demo/** -text

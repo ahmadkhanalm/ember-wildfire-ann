@@ -1,0 +1,9 @@
+{
+ "threshold": 0.4776058428381623,
+ "watch_band": [
+  0.2996745936964692,
+  0.6555370919798554
+ ],
+ "chosen_on": "2021 calibrate",
+ "target_coverage": 0.8
+}

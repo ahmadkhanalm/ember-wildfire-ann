@@ -1,0 +1,1 @@
+"""Ember local inference service."""

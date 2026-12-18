@@ -1,0 +1,22 @@
+{
+ "locked_utc": "2026-12-14T14:58:12.554901+00:00",
+ "models": {
+  "FINAL_weekly": {
+   "platt_coef": 0.9163632392883301,
+   "platt_intercept": -0.06544488668441772,
+   "thresholds_on_calibrated_prob": {
+    "max_accuracy": 0.4776058428381623,
+    "max_balanced_accuracy": 0.3299949528803503,
+    "max_f1": 0.39431848304164147
+   },
+   "seeds": [
+    42,
+    123,
+    2026,
+    7,
+    99
+   ],
+   "calibrate_auc": 0.9166937672009032
+  }
+ }
+}

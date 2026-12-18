@@ -1,0 +1,183 @@
+{
+ "generated_utc": "2026-12-14T15:10:07.249884+00:00",
+ "model": "weekly_v3",
+ "label": "Weekly ANN v3 \u00b7 next 7 days",
+ "target": "At least one reported wildfire discovery in the cell on days t to t+6, predicted from inputs that end at t-7",
+ "predictions_file": "pbl_v2/results_weekly/test_predictions_FINAL_weekly.parquet",
+ "predictions_sha256": "ced7a081219225f3d87d2e53c557c1c77f4913d346488af492add4e3f4efe425",
+ "test_period": [
+  "2022-01-08",
+  "2024-12-25"
+ ],
+ "site_metrics": {
+  "model": "weekly_v3",
+  "split": "test",
+  "rows": 868585,
+  "prevalence": 0.3382582015577059,
+  "average_precision": 0.8630889857415218,
+  "roc_auc": 0.9229299583186228,
+  "brier": 0.10583453423610326,
+  "recall_top5pct": 0.14603854243956896,
+  "precision_top5pct": 0.9879803817725483,
+  "recall_top10pct": 0.28483421032926487,
+  "precision_top10pct": 0.9634806235464781,
+  "recall_top20pct": 0.5273445743109398,
+  "precision_top20pct": 0.8918931365381626
+ },
+ "headline": {
+  "auc": 0.9229299583186228,
+  "ap": 0.8630889857415218,
+  "brier": 0.10583453625440598,
+  "prevalence": 0.3382582015577059,
+  "all_negative_accuracy": 0.6617417984422941,
+  "rows": 868585,
+  "positives": 293806
+ },
+ "thresholds": {
+  "max_accuracy": {
+   "threshold": 0.4776058428381623,
+   "accuracy": 0.8470443307218062,
+   "balanced_accuracy": 0.8253510227911709,
+   "precision": 0.7827382311711034,
+   "recall": 0.7582894835367555,
+   "specificity": 0.8924125620455862,
+   "f1": 0.7703199149429063,
+   "tp": 222790,
+   "fp": 61839,
+   "tn": 512940,
+   "fn": 71016
+  },
+  "max_balanced_accuracy": {
+   "threshold": 0.3299949528803503,
+   "accuracy": 0.8310700737406241,
+   "balanced_accuracy": 0.8381850346211552,
+   "precision": 0.7051978927160301,
+   "recall": 0.8601798465654207,
+   "specificity": 0.8161902226768897,
+   "f1": 0.7750167897918065,
+   "tp": 252726,
+   "fp": 105650,
+   "tn": 469129,
+   "fn": 41080
+  },
+  "max_f1": {
+   "threshold": 0.39431848304164147,
+   "accuracy": 0.8416102051037031,
+   "balanced_accuracy": 0.8359664641934286,
+   "precision": 0.7405470821362254,
+   "recall": 0.8185197034778051,
+   "specificity": 0.853413224909052,
+   "f1": 0.7775835951027165,
+   "tp": 240486,
+   "fp": 84255,
+   "tn": 490524,
+   "fn": 53320
+  }
+ },
+ "per_year": {
+  "2022": {
+   "auc": 0.9270420768983074,
+   "ap": 0.8763362373964392
+  },
+  "2023": {
+   "auc": 0.9234220488023059,
+   "ap": 0.8564627873119692
+  },
+  "2024": {
+   "auc": 0.918283750519119,
+   "ap": 0.8557489596057222
+  }
+ },
+ "climatology": {
+  "auc": 0.8637076585277242,
+  "ap": 0.7748211887037586,
+  "recall_at_20pct_daily_budget": 0.4614984037085696
+ },
+ "risk_tiers": {
+  "rule": {
+   "threshold": 0.4776058428381623,
+   "watch_band": [
+    0.2996745936964692,
+    0.6555370919798554
+   ],
+   "chosen_on": "2021 calibrate",
+   "target_coverage": 0.8
+  },
+  "metrics": {
+   "all cells (forced yes/no)": {
+    "F1": 0.7703199149429063,
+    "precision": 0.7827382311711034,
+    "recall": 0.7582894835367555,
+    "balanced_acc": 0.8253510227911709,
+    "accuracy": 0.8470443307218062
+   },
+   "firm HIGH/LOW cells only": {
+    "F1": 0.8479330015778613,
+    "precision": 0.8660078541819553,
+    "recall": 0.8305972207690917,
+    "balanced_acc": 0.8874301941083924,
+    "accuracy": 0.909878493352093
+   }
+  },
+  "tiers": [
+   {
+    "tier": "HIGH",
+    "share_of_cells": 0.2321891352026572,
+    "actual_fire_rate": 0.8660078541819553,
+    "share_of_all_fires": 0.5944500793040306
+   },
+   {
+    "tier": "WATCH",
+    "share_of_cells": 0.19972599112349396,
+    "actual_fire_rate": 0.4815107304054093,
+    "share_of_all_fires": 0.2843100549342083
+   },
+   {
+    "tier": "LOW",
+    "share_of_cells": 0.5680848736738489,
+    "actual_fire_rate": 0.0721905842774051,
+    "share_of_all_fires": 0.12123986576176116
+   }
+  ]
+ },
+ "train_auc_by_seed": [
+  0.931,
+  0.936,
+  0.9365,
+  0.9338,
+  0.9375
+ ],
+ "config": {
+  "name": "FINAL_weekly",
+  "features": "v2",
+  "emb": 1,
+  "seeds": [
+   42,
+   123,
+   2026,
+   7,
+   99
+  ],
+  "epochs": 30,
+  "lr": 0.001,
+  "wd": 0.001,
+  "dropout": 0.3,
+  "widths": [
+   512,
+   256,
+   128
+  ],
+  "pos_weight": 1.0,
+  "target": "multi",
+  "suffix": ""
+ },
+ "previous_daily_pbl_ann": {
+  "accuracy": 0.8921491061849732,
+  "f1": 0.5681001529807529,
+  "precision": 0.5212846219694441,
+  "recall": 0.6241541949325528,
+  "average_precision": 0.5945115055234451,
+  "roc_auc": 0.8997247579021933,
+  "all_negative_accuracy": 0.8681838947275619
+ }
+}

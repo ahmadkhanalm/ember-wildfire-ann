@@ -1,0 +1,24 @@
+{
+  "model": "weekly_v3",
+  "start_date": "2024-06-01",
+  "end_date": "2024-08-31",
+  "context_start_date": "2024-05-03",
+  "rows": 96921,
+  "sha256": {
+    "feature_list.json": "a8ebe8a8cbd3f3e8b71dfe38c94bb626aedcf39abd987692892b02596e91e692",
+    "features_v2.parquet": "dfdb3fd973e31f1026e5168967fb0c397e6a4a65de9daab533dc9ca0866a9dc2",
+    "grid.parquet": "90a320e7b259efe797469a319482b78dac2fb5e0cf1ee7b603bdd7e150e8ef9a",
+    "lock.json": "cec4f0cee8f84d0c471dcb9d5c43ea71dc8117c7fabb3953a2c5e2e3fc846a28",
+    "risk_tier_rule.json": "42848e99e5680e47efd4ec29eb9c8407892c6033e14c503790598c75d8d2dbf3",
+    "risk_tiers_test.json": "5072fd3dd9d3e78bb9f4438f6b1fa35d9199e2244f6ce9ebb49d88ed10c474c8",
+    "seed123.pt": "90679f5686b4b855b90e8f5926930f41e447e85fb554fdcdd57d02551d9e9d2d",
+    "seed2026.pt": "9e3ad6c6f121bca71c26e1baa4285faee95810369004d0b3d7278c60250e921f",
+    "seed42.pt": "06d82e66b816eadee5b31ff66f37025ac861531c621f40d2e1bbebf4d79588ed",
+    "seed7.pt": "84447ebedbeff80d59f55e21251ccc0c4a60e0353026a5febc89f82ee94edfcb",
+    "seed99.pt": "70239f04a1f03d32c533a1ffb7ebc69442b792e73ffad06a82ff942ab157069d",
+    "test_predictions_FINAL_weekly.parquet": "e8965d64202991bf98145bfd84f884a62f8ef423c3e816ae11e3ae86e93c7096",
+    "test_results.json": "c6083af1e08350c4025f0c592e4fa87443627d3d56e5c4cf9b1c6d58053eb5f7",
+    "web_summary.json": "3aec134e2228f8c763c43fcc6e2cfb848766884f414729b959f6ffda8fd6e2f8",
+    "year.csv": "be03bdaff03e2e32ca47869a43d99fed8dfc12345e54619973301d46c012e138"
+  }
+}
