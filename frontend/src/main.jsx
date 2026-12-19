@@ -628,8 +628,7 @@ function App() {
     <>
       <header>
         <div className="brand">
-          <img src="/ember.svg" alt="" />
-          Ember
+          <img src="/ember-logo.svg" alt="Ember" width="110" height="32" />
         </div>
         <nav>
           {[

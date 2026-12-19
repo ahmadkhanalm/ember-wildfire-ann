@@ -112,8 +112,8 @@ header {
   line-height: 28px;
 }
 .brand img {
-  width: 31px;
-  margin-top: -4px;
+  width: 110px;
+  height: auto;
 }
 nav {
   display: flex;
@@ -895,7 +895,7 @@ th:first-child {
     border: none;
   }
   .brand img {
-    width: 24px;
+    width: 86px;
   }
   nav {
     gap: 15px;
@@ -1002,7 +1002,7 @@ th:first-child {
     font-size: 17px;
   }
   .brand img {
-    width: 20px;
+    width: 72px;
   }
   nav {
     gap: 10px;
