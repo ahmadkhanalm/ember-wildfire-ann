@@ -1140,6 +1140,67 @@ th:first-child {
   opacity: 1;
   background: #394e54;
 }
+.runStatus {
+  background: #f0f5f4;
+  border-radius: 9px;
+  padding: 8px 12px;
+  margin-top: 20px;
+  font-size: 13px;
+  font-weight: 750;
+  color: #234440;
+}
+.runStatus span,
+.sourceState {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.runStatus button {
+  padding: 8px 0 8px 8px;
+  gap: 3px;
+  font-size: 12px;
+}
+.sourceState {
+  color: #ad401a;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  text-align: right;
+}
+.sourceState[data-state="Waiting"] {
+  color: var(--muted);
+}
+.sourceState[data-state="Checked"],
+.sourceState[data-state="30 days"] {
+  color: #116c54;
+}
+.live .intro .row {
+  gap: 10px;
+}
+.liveError {
+  margin-top: 12px;
+  line-height: 1.6;
+}
+.liveError button {
+  text-decoration: underline;
+}
+.quality {
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+  padding: 10px 12px;
+  color: #12654f;
+  background: #edf7f3;
+  margin-top: 14px;
+  border-radius: 7px;
+}
+.quality.partial {
+  color: #884316;
+  background: #fff6e7;
+}
+.coverage {
+  margin-top: 16px;
+  line-height: 1.6;
+}
 .spinning {
   animation: rotate 1s linear infinite;
 }

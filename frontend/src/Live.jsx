@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Radio,
   MapPin,
@@ -10,10 +10,21 @@ import {
   LoaderCircle,
   Info,
   CalendarDays,
+  Check,
+  X,
+  RotateCw,
 } from "lucide-react";
 import Manual from "./Manual";
 import MapView from "./MapView";
 import { read, coord, range, short, probability, percent } from "./shared";
+
+const checks = [
+  ["weather", "Weather & solar", "30 days"],
+  ["drought", "US Drought Monitor", "Weekly"],
+  ["fires", "NIFC wildfire reports", "Up to 730 days"],
+  ["snow", "ECMWF snow water", "Hourly"],
+  ["model", "Five neural networks", "Local CPU"],
+];
 
 export default function Live({
   geo,
@@ -30,15 +41,41 @@ export default function Live({
     [pending, setPending] = useState(null);
   const [error, setError] = useState(""),
     [clock, setClock] = useState(Date.now());
+  const request = useRef(null),
+    panel = useRef(null);
+  const [stages, setStages] = useState({});
+  const [gridAttempt, retryGrid] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    setError("");
     read("/api/live/grid", controller.signal)
       .then(setGrid)
-      .catch((e) => {
-        if (!controller.signal.aborted) setError(e.message);
-      });
-    return () => controller.abort();
-  }, []);
+      .catch(() =>
+        setError("Cannot load the grid. Check the local Ember server."),
+      )
+      .finally(() => clearTimeout(timeout));
+    return () => {
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [gridAttempt]);
+  useEffect(
+    () => () => {
+      request.current?.abort();
+      request.current = null;
+    },
+    [],
+  );
+  function cancel() {
+    request.current?.abort();
+    request.current = null;
+    setPending(null);
+  }
+  useEffect(() => {
+    if (manual) cancel();
+    panel.current?.scrollTo(0, 0);
+  }, [manual, id]);
   useEffect(() => {
     const timer = setInterval(
       () => setClock(Date.now()),
@@ -46,12 +83,39 @@ export default function Live({
     );
     return () => clearInterval(timer);
   }, [pending]);
+  useEffect(() => {
+    if (!pending) return;
+    const controller = new AbortController();
+    let timer;
+    async function poll() {
+      try {
+        const body = await read(
+          "/api/live/status/" + encodeURIComponent(pending.id),
+          controller.signal,
+        );
+        if (!controller.signal.aborted && body.running) setStages(body.stages);
+      } catch {
+        // The forecast request handles connection errors and the overall deadline.
+      }
+      if (!controller.signal.aborted) timer = setTimeout(poll, 900);
+    }
+    timer = setTimeout(poll, 400);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [pending]);
   async function forecast(refresh = false) {
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    const timeout = setTimeout(() => controller.abort(), 65000);
     const now = Date.now();
+    panel.current?.scrollTo(0, 0);
+    setStages({ weather: "Connecting" });
     setClock(now);
     setPending({ id, time: now });
     setError("");
-    setResult(null);
     try {
       const response = await fetch(
         "/api/live/cell/" +
@@ -59,22 +123,56 @@ export default function Live({
           (refresh ? "?refresh=true" : ""),
         {
           cache: "no-store",
+          signal: controller.signal,
         },
       );
-      const body = await response.json();
+      const body = await response.json().catch(() => null);
+      if (request.current !== controller) return;
+      if (!body)
+        throw Error("The server sent an incomplete response. Please retry.");
       if (!response.ok) throw Error(body.detail || "No forecast available.");
+      if (
+        body.id !== id ||
+        !Number.isFinite(body.prob) ||
+        body.prob < 0 ||
+        body.prob > 1 ||
+        body.features !== model.features ||
+        Object.keys(body.inputs || {}).length !== model.features ||
+        !(Date.parse(body.expires_utc) > Date.now())
+      )
+        throw Error("The forecast is incomplete or expired. Please retry.");
       setClock(Date.now());
       setResult(body);
+      setSimulation(null);
     } catch (e) {
-      setError(e.message);
+      if (request.current === controller)
+        setError(
+          controller.signal.aborted
+            ? "No response within 65 seconds. Check the local server and retry."
+            : e instanceof TypeError
+              ? "Connection lost. Check that Ember is running and try again."
+              : e.message,
+        );
     } finally {
-      setPending(null);
+      clearTimeout(timeout);
+      if (request.current === controller) {
+        request.current = null;
+        setPending(null);
+      }
     }
   }
   if (!grid.length)
-    return <div className="notice">{error || "Loading model grid…"}</div>;
+    return (
+      <div className="notice">
+        {error || "Loading model grid…"}
+        {error && (
+          <button onClick={() => retryGrid(gridAttempt + 1)}>Retry</button>
+        )}
+      </div>
+    );
   const expired = result && clock >= Date.parse(result.expires_utc);
-  const currentScore = result?.id === id && !expired ? result : null;
+  const currentScore =
+    result?.id === id && !expired && !pending ? result : null;
   const current = grid.find((c) => c.id === id);
   const displayed = manual
     ? simulation?.id === id
@@ -98,6 +196,7 @@ export default function Live({
           live
           manual={manual}
           onPick={(c) => {
+            if (c.id !== id) cancel();
             select(c.id);
             setSimulation(null);
             setError("");
@@ -118,7 +217,9 @@ export default function Live({
                 ? range(displayed.date)
                 : manual
                   ? "Edit weather to compare"
-                  : "Select a cell to forecast"}
+                  : running
+                    ? "Checking live inputs"
+                    : "Ready to forecast"}
             </strong>
           </div>
           <div className="liveExplanation">
@@ -130,7 +231,7 @@ export default function Live({
           </div>
         </div>
       </div>
-      <aside aria-live="polite">
+      <aside ref={panel} aria-live="polite">
         <section>
           <div className="row">
             <div className="eyebrow">
@@ -142,29 +243,37 @@ export default function Live({
           <div className="meta">
             {coord(current)} · {id}
           </div>
-          {!manual && !s && (
-            <button
-              className="runForecast"
-              disabled={!!pending}
-              onClick={() => forecast()}
-            >
-              {pending ? (
-                <LoaderCircle className="spinning" size={17} />
-              ) : (
-                <Radio size={18} />
-              )}
-              {running
-                ? "Fetching inputs · " +
-                  Math.max(0, Math.floor((clock - pending.time) / 1000)) +
-                  "s"
-                : pending
-                  ? "Finishing previous request"
-                  : "Run live forecast"}
-              {!pending && <ArrowRight size={17} />}
+          {!manual && !s && !running && (
+            <button className="runForecast" onClick={() => forecast(!!error)}>
+              {error ? <RotateCw size={17} /> : <Radio size={18} />}
+              {error ? "Retry live forecast" : "Run live forecast"}
+              <ArrowRight size={17} />
             </button>
           )}
-          {!manual && error && <p role="alert">{error}</p>}
-          {!manual && expired && result?.id === id && (
+          {!manual && running && (
+            <div className="runStatus row">
+              <span>
+                <LoaderCircle className="spinning" size={17} /> Fetching inputs
+                · {Math.max(0, Math.floor((clock - pending.time) / 1000))}s
+              </span>
+              <button onClick={cancel}>
+                <X size={16} /> Cancel
+              </button>
+            </div>
+          )}
+          {!manual && error && (
+            <p className="liveError" role="alert">
+              {error}
+              {s && (
+                <>
+                  {" "}
+                  Showing the previous result.{" "}
+                  <button onClick={() => forecast(true)}>Retry refresh</button>
+                </>
+              )}
+            </p>
+          )}
+          {!manual && !running && expired && result?.id === id && (
             <p>Inputs expired. Run again for a fresh forecast.</p>
           )}
         </section>
@@ -223,6 +332,16 @@ export default function Live({
                 <span>100%</span>
               </div>
               <small>At least one reported discovery · {range(s.date)}</small>
+              <div className={"quality" + (s.missing.length ? " partial" : "")}>
+                <strong>
+                  {s.features - s.missing.length} of {s.features} inputs
+                  available
+                </strong>
+                <span>
+                  {s.proxy_features.length} estimated Daymet fields ·{" "}
+                  {s.missing.length} imputed
+                </span>
+              </div>
             </section>
             <section>
               <div className="row">
@@ -245,6 +364,11 @@ export default function Live({
                   </div>
                 ))}
               </div>
+              <small className="coverage">
+                30 UTC days · {short(s.input_start)} –{" "}
+                {short(s.input_end, true)} · {s.weather_age_days}{" "}
+                {s.weather_age_days === 1 ? "day" : "days"} behind
+              </small>
             </section>
             <section className="feeds">
               <div className="row">
@@ -275,18 +399,16 @@ export default function Live({
                   {s.missing.length} of {s.features}
                 </b>
               </div>
-              {s.solar_proxy_days > 0 && (
-                <small>
-                  Solar fallback from{" "}
-                  <a
-                    target="_blank"
-                    rel="noreferrer"
-                    href="https://open-meteo.com/"
-                  >
-                    Open-Meteo
-                  </a>{" "}
-                  · {s.solar_proxy_days} days
-                </small>
+              {Object.entries(s.solar_sources).map(
+                ([source, days]) =>
+                  days > 0 && (
+                    <div className="row" key={source}>
+                      <span>Solar · {source}</span>
+                      <b>
+                        {days} {days === 1 ? "day" : "days"}
+                      </b>
+                    </div>
+                  ),
               )}
               <details>
                 <summary>Input details</summary>
@@ -336,21 +458,28 @@ export default function Live({
           </>
         ) : (
           <section className="feeds intro">
-            <h3>{running ? "Building the input vector" : "How it works"}</h3>
+            <h3>{running ? "Checking live sources" : "How it works"}</h3>
             <p>
               {running
-                ? "Checking weather, drought and wildfire reports. The first request can take a minute or more."
+                ? "The server allows up to 60 seconds. You can cancel or select another cell at any time."
                 : "Choose a marker or search by state. Ember sends the selected area to public data providers. Only the selected cell gets a score."}
             </p>
-            {[
-              "NASA POWER weather",
-              "US Drought Monitor",
-              "NIFC wildfire reports",
-              "Five frozen neural networks",
-            ].map((label, i) => (
-              <div className="row" key={i}>
+            {checks.map(([key, label, note]) => (
+              <div className="row" key={key}>
                 <span>{label}</span>
-                <b>{["30 days", "Weekly", "Up to 730 days", "Local CPU"][i]}</b>
+                {running ? (
+                  <b
+                    className="sourceState"
+                    data-state={stages[key] || "Waiting"}
+                  >
+                    {["Checked", "30 days"].includes(stages[key]) && (
+                      <Check size={14} />
+                    )}
+                    {stages[key] || "Waiting"}
+                  </b>
+                ) : (
+                  <b>{note}</b>
+                )}
               </div>
             ))}
           </section>

@@ -570,7 +570,8 @@ function App() {
     }
   };
   useEffect(() => {
-    Promise.all([read("/api/model"), read("/states.json")])
+    const timeout = AbortSignal.timeout(15000);
+    Promise.all([read("/api/model", timeout), read("/states.json", timeout)])
       .then(([m, g]) => {
         setNames(
           Object.fromEntries(
@@ -580,9 +581,10 @@ function App() {
         setGeo(g);
         setModel(m);
       })
-      .catch(fail);
+      .catch(() => fail(Error("Cannot load Ember. Check the local server.")));
   }, []);
   useEffect(() => {
+    if (page !== "map" || data?.date === date) return;
     const ac = new AbortController();
     const timer = setTimeout(
       () =>
@@ -598,19 +600,20 @@ function App() {
       clearTimeout(timer);
       ac.abort();
     };
-  }, [date]);
+  }, [date, page, data?.date]);
   const current = data?.cells.find((c) => c.id === id);
   const missing = !current && data;
   const fallback = missing ? { id, state: id.split("_")[0] } : current;
-  const busy = data?.date !== date;
+  const busy = page === "map" && data?.date !== date;
+  const visibleError = !model || page === "map" ? error : "";
   useEffect(() => {
-    if (!current || busy) return;
+    if (page !== "map" || !current || busy) return;
     const ac = new AbortController();
     read("/api/cell/" + current.id + "?date=" + date, ac.signal)
       .then(setDetail)
       .catch(fail);
     return () => ac.abort();
-  }, [current, date, busy]);
+  }, [current, date, busy, page]);
   useEffect(() => {
     if (playing && !busy) {
       if (date === model.end) {
@@ -653,10 +656,18 @@ function App() {
         <div className="status">
           <i
             style={{
-              background: error ? "#b93d17" : busy ? "#d78813" : undefined,
+              background: visibleError
+                ? "#b93d17"
+                : busy
+                  ? "#d78813"
+                  : undefined,
             }}
           />
-          {error ? "Disconnected" : busy ? "Computing…" : "Local inference"}
+          {visibleError
+            ? "Disconnected"
+            : busy
+              ? "Computing…"
+              : "Local inference"}
         </div>
         <button
           className="guide"
@@ -671,56 +682,58 @@ function App() {
           <span>Guide</span>
         </button>
       </header>
-      {error ? (
+      {visibleError ? (
         <div className="notice">
           {error}
           <button onClick={() => location.reload()}>Retry</button>
         </div>
-      ) : !model || !data ? (
+      ) : !model || (!data && page === "map") ? (
         <div className="notice">Loading local model…</div>
       ) : (
         <>
-          <main className="workspace" hidden={page !== "map"}>
-            <div className="left" aria-busy={busy}>
-              <MapView
-                geo={geo}
-                names={names}
-                cells={data.cells}
-                current={fallback}
-                onPick={(c) => setId(c.id)}
-              />
-              <Timeline {...{ model, date, setDate, playing, setPlaying }} />
-            </div>
-            {missing ? (
-              <aside>
-                <section>
-                  <h3>
-                    {names[fallback.state]} · {id}
-                  </h3>
-                  <p>
-                    No eligible record for this window. Select a different
-                    marker or start date.
-                  </p>
-                </section>
-              </aside>
-            ) : (
-              <Panel
-                c={current}
-                name={names[current.state]}
-                detail={
-                  detail?.date === data.date && detail?.id === current.id
-                    ? detail
-                    : null
-                }
-                data={data}
-                model={model}
-                guide={() => {
-                  setPlaying(false);
-                  setGuide(true);
-                }}
-              />
-            )}
-          </main>
+          {data && (
+            <main className="workspace" hidden={page !== "map"}>
+              <div className="left" aria-busy={busy}>
+                <MapView
+                  geo={geo}
+                  names={names}
+                  cells={data.cells}
+                  current={fallback}
+                  onPick={(c) => setId(c.id)}
+                />
+                <Timeline {...{ model, date, setDate, playing, setPlaying }} />
+              </div>
+              {missing ? (
+                <aside>
+                  <section>
+                    <h3>
+                      {names[fallback.state]} · {id}
+                    </h3>
+                    <p>
+                      No eligible record for this window. Select a different
+                      marker or start date.
+                    </p>
+                  </section>
+                </aside>
+              ) : (
+                <Panel
+                  c={current}
+                  name={names[current.state]}
+                  detail={
+                    detail?.date === data.date && detail?.id === current.id
+                      ? detail
+                      : null
+                  }
+                  data={data}
+                  model={model}
+                  guide={() => {
+                    setPlaying(false);
+                    setGuide(true);
+                  }}
+                />
+              )}
+            </main>
+          )}
           {(page === "live" || page === "manual") && (
             <Live
               manual={page === "manual"}

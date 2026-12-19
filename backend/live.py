@@ -1,8 +1,10 @@
 """On-demand near-real-time forecasts using the original frozen weekly network."""
-from concurrent.futures import ThreadPoolExecutor
+import asyncio
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, timedelta
 from functools import lru_cache
-from threading import Lock
+from threading import BoundedSemaphore, Event
+from time import monotonic
 import logging
 
 import numpy as np
@@ -14,9 +16,33 @@ from .weather_proxy import equivalents
 
 router = APIRouter(prefix="/api/live")
 log = logging.getLogger(__name__)
-gate = Lock()
+gate = BoundedSemaphore(3)
+active = {}
+TIME_LIMIT = 60
 cache = {}
 TTL = timedelta(hours=3)
+
+
+class Forecast:
+    """One shared request per cell. Workers publish immutable status snapshots."""
+    def __init__(self):
+        self.stop = Event()
+        self.started = monotonic()
+        self.clients = 0
+        self.stages = {"weather":"NASA POWER", "drought":"Waiting", "fires":"Waiting",
+                       "snow":"Waiting", "model":"Waiting"}
+
+    def progress(self, stage=None, value=None):
+        if self.stop.is_set():
+            raise Unavailable("Forecast cancelled.")
+        if stage:
+            self.stages[stage] = value
+
+    def run(self, archive, cell, now):
+        try:
+            return compute(archive, cell, now, self)
+        finally:
+            gate.release()
 
 
 @lru_cache(maxsize=1)
@@ -71,17 +97,34 @@ def compose(cell, priors, start, daily, dry, fires, columns):
     return frame
 
 
-def compute(archive, cell, now):
+def compute(archive, cell, now, job):
     grid, priors = geography()
-    cutoff, daily, solar_count = weather(cell, now.date())
+    report = job.progress
+    cutoff, daily, solar_count = weather(cell, now.date(), report)
+    report("weather", "30 days")
     start = cutoff + timedelta(days=7)
+    results = {}
     with ThreadPoolExecutor(max_workers=3) as pool:
-        dry_job = pool.submit(drought, cell, cutoff)
-        fire_job = pool.submit(incidents, cell, cutoff, grid)
-        snow_job = pool.submit(snow, cell, daily.index)
-        valid, dry = dry_job.result()
-        counts, fires = fire_job.result()
-        water = snow_job.result()
+        for key in ("drought", "fires", "snow"):
+            report(key, "Checking")
+        tasks = {pool.submit(drought, cell, cutoff): "drought",
+                 pool.submit(incidents, cell, cutoff, grid, report): "fires",
+                 pool.submit(snow, cell, daily.index): "snow"}
+        try:
+            for future in as_completed(tasks):
+                key = tasks[future]
+                results[key] = future.result()
+                if key == "snow" and results[key].isna().any():
+                    report(key, f"{results[key].notna().sum()} of 30 days")
+                else:
+                    report(key, "Checked")
+        except Exception:
+            job.stop.set()
+            raise
+    valid, dry = results["drought"]
+    counts, fires = results["fires"]
+    water = results["snow"]
+    report("model", "Validating")
     frame = compose(cell, priors, start, daily, dry, fires, archive.model.columns)
     if frame.isna().sum().sum()>36 or frame.power_observed_days30.iloc[0] < 20:
         raise Unavailable("Too few complete weather inputs. Forecast withheld.")
@@ -90,8 +133,11 @@ def compute(archive, cell, now):
     for name, value in replacement.items():
         frame[name] = np.float32(value)
     missing = frame.columns[frame.isna().any()].tolist()
+    if np.isinf(frame[archive.model.columns].to_numpy()).any():
+        raise Unavailable("Invalid derived weather input. Forecast withheld.")
     replaced = [k for k in replacement if k.endswith(("_lag7","_mean7","_mean30")) and k not in missing]
     with archive.compute:
+        report("model", "Running")
         score, previous = map(float, archive.model.predict(pd.concat([frame,baseline],ignore_index=True)))
     last = daily.iloc[-1]
     return {
@@ -103,11 +149,15 @@ def compute(archive, cell, now):
         "window_end": (start+timedelta(days=6)).isoformat(),
         "prob": score, "tier": archive.model.tier(score), "missing": missing,
         "features": len(archive.model.columns), "solar_proxy_days": solar_count,
+        "solar_sources": {"NASA POWER": 30-solar_count, "Open-Meteo": daily.attrs.get("best_match",0),
+                          "ECMWF IFS":daily.attrs.get("ecmwf_ifs",0)},
+        "weather_age_days": (now.date()-cutoff).days,
+        "input_start": daily.index[0].date().isoformat(),
         "proxy_features": replaced, "snow_days": int(water.notna().sum()),
         "imputed_baseline": previous,
         "inputs": {k: None if k in missing else float(frame[k].iloc[0]) for k in archive.model.columns},
         "drought_date": valid.isoformat(), "drought_fraction": dry["usdm_d1plus_fraction"],
-        "incidents_30": counts[30], "source": "NASA POWER / USDM / NIFC WFIGS",
+        "incidents_30": counts[30], "source": "NASA POWER / Open-Meteo / USDM / NIFC WFIGS",
         "weather": dict(temp_c=last.T2M_MAX, humidity_pct=last.RH2M,
                         precip_mm=last.PRECTOTCORR, wind_ms=last.WS10M),
         "limitations": ["Daymet fields use estimated equivalents. Remaining gaps use training medians.",
@@ -128,8 +178,15 @@ def cached_score(cell_id, now):
         return {**entry[1], "cached": True}
 
 
+@router.get("/status/{cell_id}")
+async def status(cell_id: str, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    job = active.get(cell_id)
+    return {"running": bool(job), "stages": job.stages.copy() if job else {}}
+
+
 @router.get("/cell/{cell_id}")
-def live_cell(cell_id: str, request: Request, response: Response, refresh: bool = False):
+async def live_cell(cell_id: str, request: Request, response: Response, refresh: bool = False):
     """Run on the latest complete weather day. Never fall back to historical results."""
     grid, _ = geography()
     if cell_id not in grid.index:
@@ -137,19 +194,44 @@ def live_cell(cell_id: str, request: Request, response: Response, refresh: bool 
     response.headers["Cache-Control"] = "no-store"
     if not refresh and (existing := cached_score(cell_id, datetime.now(timezone.utc))):
         return existing
-    if not gate.acquire(timeout=3):
-        raise HTTPException(503, "Another live request is running. Retry shortly.")
+    # Only the event loop owns active and publishes completed forecasts. A
+    # disconnected or timed-out worker can never overwrite a newer snapshot.
+    job = active.get(cell_id)
+    if not job:
+        if not gate.acquire(blocking=False):
+            raise HTTPException(503, "Three live requests are still closing or running. Retry shortly.")
+        job = active[cell_id] = Forecast()
+        job.now = datetime.now(timezone.utc)
+        job.future = asyncio.get_running_loop().run_in_executor(
+            None, job.run, request.app.state.archive, grid.loc[cell_id], job.now)
+    job.clients += 1
     try:
-        now = datetime.now(timezone.utc)
-        if not refresh and (existing := cached_score(cell_id, now)):
-            return existing
-        result = compute(request.app.state.archive, grid.loc[cell_id], now)
-        cache[cell_id] = (now, result)
+        while not job.future.done():
+            remaining = TIME_LIMIT - (monotonic() - job.started)
+            if remaining <= 0:
+                pending = ", ".join(k for k,v in job.stages.items()
+                                    if v not in ("Waiting","Checked","30 days") and not v.endswith("of 30 days"))
+                raise HTTPException(504, f"Timed out waiting for {pending or 'live inputs'}. Retry or use Manual with archived inputs.")
+            if await request.is_disconnected():
+                raise HTTPException(499, "Forecast cancelled.")
+            await asyncio.wait([job.future], timeout=min(.3, remaining))
+        result = job.future.result()
+        if datetime.now(timezone.utc).date() != job.now.date():
+            raise HTTPException(503, "The UTC day changed. Retry with fresh inputs.")
+        cache[cell_id] = (job.now, result)
         return {**result, "cached": False}
+    except HTTPException:
+        raise
     except Unavailable as exc:
         raise HTTPException(503, str(exc)) from exc
     except Exception as exc:
         log.exception("Live inference failed for %s", cell_id)
         raise HTTPException(503, "Live inputs could not be validated. Forecast withheld.") from exc
     finally:
-        gate.release()
+        job.clients -= 1
+        if not job.clients:
+            active.pop(cell_id, None)
+            job.stop.set()
+            if not job.future.done():
+                # Allow in-flight network reads to close and release their slot.
+                job.future.add_done_callback(lambda f: None if f.cancelled() else f.exception())

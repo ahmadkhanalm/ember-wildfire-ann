@@ -29,21 +29,25 @@ Both scores use the original five networks. The override is for the final input 
 
 ## Experimental live forecast
 
-Open [Live forecast](http://127.0.0.1:8765/#live), select one of 805 markers and click **Run live forecast**. Gray markers are unscored. First requests can take a minute or longer. Local inference requires internet access for recent inputs. Requests share the selected grid coordinates or regional query bounds with the relevant data providers. Scores are cached in memory for up to three hours or midnight UTC, whichever comes first. Weekly drought summaries are cached by valid date under the ignored data/cache directory.
+Open [Live forecast](http://127.0.0.1:8765/#live), select one of 805 markers and click **Run live forecast**. Gray markers are unscored. The panel shows elapsed time, each source check and progress through fire reports. Cancel or select another cell to stop waiting. The server limits a request to 60 seconds and the browser stops waiting after 65 seconds. If a refresh fails, any previous unexpired score stays labeled as the previous result. Retry to request new data.
+
+Recent inputs require internet access. Requests share the selected grid coordinates or regional query bounds with the relevant providers. Up to three areas can run concurrently. Simultaneous requests for one cell share a calculation. Scores are cached in memory for up to three hours or midnight UTC, whichever comes first. Weekly drought summaries are cached by valid date under the ignored data/cache directory.
 
 The forecast covers seven days starting seven days after the last complete UTC weather day. For example, December 16 inputs produce a December 23–29 window. The endpoint rejects weather more than six days old, gaps in the 30-day core weather series, and unavailable incident or drought data. A failed live request never returns an archived score. The dated observations and incident reports can be revised as agencies update their feeds.
 
 | Input | Treatment |
 | --- | --- |
 | [NASA POWER](https://power.larc.nasa.gov/docs/services/api/temporal/daily/) | Daily UTC weather, temperature, wind, humidity, precipitation, pressure and soil wetness at the model grid point. The app recalculates 7-day and 30-day windows. |
-| [Open-Meteo](https://open-meteo.com/en/docs) | Replaces missing daily shortwave radiation with corresponding past model estimates in MJ/m². The UI reports the number of substituted days. |
+| [Open-Meteo](https://open-meteo.com/en/docs) | Replaces missing daily shortwave radiation with corresponding past model estimates in MJ/m². If the default series leaves gaps, Ember requests ECMWF IFS separately through the same provider. The UI lists days supplied by each source. |
 | [US Drought Monitor](https://droughtmonitor.unl.edu/DmData/GISData.aspx) | Classifies the original 20 km sample points against weekly polygons. Uses the training publication lag and four-week severity change. |
 | [NIFC WFIGS](https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Incident_Locations/FeatureServer/0) | Uses reported wildfire discovery dates in UTC, initial coordinates, state and the original regional grid projections. Reporting coverage and definitions differ from the training archive. Zero means no matching report. |
 | Static context | Original terrain, land cover and pre-2016 seasonal priors. Calendar features use the future window start. |
 | [Daymet](https://daymet.ornl.gov/overview) replacements | The nine daily quantities feed single-day, 7-day and 30-day summaries. POWER supplies minimum and maximum temperatures and precipitation. Dew point supplies estimated vapour pressure and, with temperatures, the vapour pressure deficit. Daylight comes from solar geometry. Solar energy divided by daylight duration gives mean daytime flux. These estimates differ from the original 1 km product. |
 | [ECMWF IFS via Open-Meteo](https://open-meteo.com/en/docs/ecmwf-api) | Mean of 24 hourly snow water equivalent values in mm per UTC day, numerically equivalent to kg/m². Missing hours invalidate the affected day and its rolling windows. Physical snow depth is never substituted. |
 
-**Input details** includes a downloadable JSON file with the 159 raw model inputs, estimated field names, missing fields, dates, cached status and the comparison score using the original missing-Daymet treatment. The Daymet availability indicators describe the replacement series in this mode. A null value goes through the frozen model's median and missing-indicator logic. **Refresh live data** bypasses the three-hour score cache. Dated drought maps remain cached. WFIGS uses smaller ordered pages, a count check and retries. If the service fails, use Manual with archived conditions.
+**Input details** includes a downloadable JSON file with the 159 raw model inputs, estimated field names, missing fields, dates, cached status and the comparison score using the original missing-Daymet treatment. The Daymet availability indicators describe the replacement series in this mode. A null value goes through the frozen model's median and missing-indicator logic. **Refresh live data** bypasses the three-hour score cache. Dated drought maps remain cached.
+
+Ember checks weather coordinates, units, UTC dates, physical ranges, temperature ordering and 30 days of required temperatures, dew point, wind, humidity, precipitation and solar energy. Optional gaps such as snow are disclosed as imputed inputs. Drought coverage must sum to one. WFIGS pages have count, date, coordinate and duplicate checks. On the contiguous US grid, only the selected cell needs records older than 374 days. The original model uses them for time since the last discovery. Regional reporting delays and omissions can still affect scores. If a required source fails, use Manual with archived conditions.
 
 ### Historical replacement check
 
@@ -83,6 +87,8 @@ Adjacent weeks overlap. A single event can affect multiple windows. Reporting co
 ## Verification
 
 With the app running, Chrome and Python Playwright installed, use `python tests/manual_browser.py` for an offline check and `python tests/manual_browser.py --live` to exercise a New Mexico forecast followed by a manual scenario.
+
+Use `python tests/live_recovery_browser.py` to simulate a stalled provider, cancellation, area changes, timeout and retry without calling outside services. Run `python tests/live_browser.py` for a real California request.
 
 ```powershell
 python -m unittest discover -s tests -v
