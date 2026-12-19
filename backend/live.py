@@ -9,7 +9,8 @@ import numpy as np
 import pandas as pd
 from fastapi import APIRouter, HTTPException, Request, Response
 
-from .live_sources import CORE, ROOT, Unavailable, weather, incidents, drought
+from .live_sources import CORE, ROOT, Unavailable, weather, incidents, drought, snow
+from .weather_proxy import equivalents
 
 router = APIRouter(prefix="/api/live")
 log = logging.getLogger(__name__)
@@ -74,17 +75,24 @@ def compute(archive, cell, now):
     grid, priors = geography()
     cutoff, daily, solar_count = weather(cell, now.date())
     start = cutoff + timedelta(days=7)
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    with ThreadPoolExecutor(max_workers=3) as pool:
         dry_job = pool.submit(drought, cell, cutoff)
         fire_job = pool.submit(incidents, cell, cutoff, grid)
+        snow_job = pool.submit(snow, cell, daily.index)
         valid, dry = dry_job.result()
         counts, fires = fire_job.result()
+        water = snow_job.result()
     frame = compose(cell, priors, start, daily, dry, fires, archive.model.columns)
-    missing = frame.columns[frame.isna().any()].tolist()
-    if len(missing)>36 or frame.power_observed_days30.iloc[0] < 20:
+    if frame.isna().sum().sum()>36 or frame.power_observed_days30.iloc[0] < 20:
         raise Unavailable("Too few complete weather inputs. Forecast withheld.")
+    baseline = frame.copy()
+    replacement = equivalents(daily.assign(swe=water), cell.latitude)
+    for name, value in replacement.items():
+        frame[name] = np.float32(value)
+    missing = frame.columns[frame.isna().any()].tolist()
+    replaced = [k for k in replacement if k.endswith(("_lag7","_mean7","_mean30")) and k not in missing]
     with archive.compute:
-        score = float(archive.model.predict(frame)[0])
+        score, previous = map(float, archive.model.predict(pd.concat([frame,baseline],ignore_index=True)))
     last = daily.iloc[-1]
     return {
         "id": cell.name, "state": cell.state, "experimental": True,
@@ -95,11 +103,14 @@ def compute(archive, cell, now):
         "window_end": (start+timedelta(days=6)).isoformat(),
         "prob": score, "tier": archive.model.tier(score), "missing": missing,
         "features": len(archive.model.columns), "solar_proxy_days": solar_count,
+        "proxy_features": replaced, "snow_days": int(water.notna().sum()),
+        "imputed_baseline": previous,
+        "inputs": {k: None if k in missing else float(frame[k].iloc[0]) for k in archive.model.columns},
         "drought_date": valid.isoformat(), "drought_fraction": dry["usdm_d1plus_fraction"],
         "incidents_30": counts[30], "source": "NASA POWER / USDM / NIFC WFIGS",
         "weather": dict(temp_c=last.T2M_MAX, humidity_pct=last.RH2M,
                         precip_mm=last.PRECTOTCORR, wind_ms=last.WS10M),
-        "limitations": ["Daymet unavailable. Training medians and missing indicators used.",
+        "limitations": ["Daymet fields use estimated equivalents. Remaining gaps use training medians.",
                         "WFIGS reports are a proxy for historical fire records.",
                         "Live accuracy unknown. Research only."]}
 
@@ -111,20 +122,27 @@ def live_grid():
             for row in grid.itertuples()]
 
 
+def cached_score(cell_id, now):
+    entry = cache.get(cell_id)
+    if entry and entry[0].date() == now.date() and timedelta(0) <= now-entry[0] < TTL:
+        return {**entry[1], "cached": True}
+
+
 @router.get("/cell/{cell_id}")
-def live_cell(cell_id: str, request: Request, response: Response):
+def live_cell(cell_id: str, request: Request, response: Response, refresh: bool = False):
     """Run on the latest complete weather day. Never fall back to historical results."""
     grid, _ = geography()
     if cell_id not in grid.index:
         raise HTTPException(404, "Unknown grid cell.")
     response.headers["Cache-Control"] = "no-store"
+    if not refresh and (existing := cached_score(cell_id, datetime.now(timezone.utc))):
+        return existing
     if not gate.acquire(timeout=3):
         raise HTTPException(503, "Another live request is running. Retry shortly.")
     try:
         now = datetime.now(timezone.utc)
-        entry = cache.get(cell_id)
-        if entry and entry[0].date() == now.date() and timedelta(0) <= now-entry[0] < TTL:
-            return {**entry[1], "cached": True}
+        if not refresh and (existing := cached_score(cell_id, now)):
+            return existing
         result = compute(request.app.state.archive, grid.loc[cell_id], now)
         cache[cell_id] = (now, result)
         return {**result, "cached": False}

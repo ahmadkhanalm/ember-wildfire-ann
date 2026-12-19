@@ -5,6 +5,7 @@ from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import numpy as np
@@ -13,6 +14,7 @@ from pyproj import CRS, Transformer
 import shapefile
 import shapely
 from shapely.geometry import shape
+from .weather_proxy import SWE, snow_daily
 
 ROOT = Path(__file__).resolve().parents[1] / "data"
 CACHE = ROOT / "cache"
@@ -43,6 +45,15 @@ def fetch(url, **params):
             if attempt or (isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code < 500):
                 raise Unavailable(f"{httpx.URL(url).host} did not return usable data. Try again later.") from exc
             time.sleep(1)
+
+
+def snow(cell, dates):
+    try:
+        response = fetch(SOLAR, latitude=round(cell.latitude, 5), longitude=round(cell.longitude, 5),
+                         hourly=SWE, models="ecmwf_ifs", past_days=40, forecast_days=1, timezone="UTC")
+        return snow_daily(response.json(), dates)
+    except (Unavailable, ValueError, KeyError, TypeError):
+        return pd.Series(np.nan, index=dates)
 
 
 def weather(cell, today):
@@ -139,6 +150,41 @@ def drought(cell, cutoff):
     return valid, current
 
 
+def incident_pages(where):
+    # Large ArcGIS pages can time out mid-transfer. Use small deterministic
+    # pages and check the final count rather than accepting a partial history.
+    common = dict(f="json", where=where, returnGeometry="false")
+    with httpx.Client(timeout=httpx.Timeout(12, connect=6), follow_redirects=True) as client:
+        def query(**params):
+            for attempt in range(3):
+                try:
+                    r = client.get(FIRE, params={**common, **params})
+                    r.raise_for_status()
+                    data = r.json()
+                    if "error" in data:
+                        raise ValueError("ArcGIS error")
+                    return data
+                except (httpx.HTTPError, ValueError) as exc:
+                    if attempt == 2:
+                        raise Unavailable("NIFC fire reports are unavailable. Retry or use Manual with archived inputs.") from exc
+                    time.sleep(.5*(attempt+1))
+
+        size = 500
+        def page(offset):
+            data = query(outFields="OBJECTID,FireDiscoveryDateTime,InitialLatitude,InitialLongitude,POOState,IrwinID",
+                         resultRecordCount=size, resultOffset=offset, orderByFields="OBJECTID")
+            return [f["attributes"] for f in data["features"]]
+
+        count = query(returnCountOnly="true")["count"]
+        if not 0 < count <= 60000:
+            raise Unavailable("Cannot verify regional incident coverage.")
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            records = [row for batch in pool.map(page, range(0,count,size)) for row in batch]
+        if len(records) != count:
+            raise Unavailable("Incomplete NIFC history. Please retry.")
+        return records
+
+
 def incidents(cell, cutoff, grid):
     """Use WFIGS discoveries as a proxy. Do not substitute empty results for a failed query."""
     crs = {"AK": "EPSG:3338", "HI": "+proj=laea +lat_0=20.5 +lon_0=-157 +datum=WGS84 +units=m +no_defs"}
@@ -156,22 +202,7 @@ def incidents(cell, cutoff, grid):
             (x-2)*step, (y-2)*step, (x+3)*step, (y+3)*step, densify_pts=41)
         where += (f" AND InitialLatitude BETWEEN {south-.02:.5f} AND {north+.02:.5f}"
                   f" AND InitialLongitude BETWEEN {west-.02:.5f} AND {east+.02:.5f}")
-    records = []
-    for _ in range(30):
-        page = fetch(FIRE, f="json", where=where, returnGeometry="false",
-                     outFields="OBJECTID,FireDiscoveryDateTime,InitialLatitude,InitialLongitude,POOState,IrwinID",
-                     resultRecordCount=2000, resultOffset=len(records), orderByFields="OBJECTID").json()
-        if "error" in page or "features" not in page:
-            raise Unavailable("NIFC rejected the fire-history request.")
-        records.extend(f["attributes"] for f in page["features"])
-        if not page.get("exceededTransferLimit"):
-            break
-        if not page["features"]:
-            raise Unavailable("Incomplete NIFC page.")
-    else:
-        raise Unavailable("NIFC query exceeded the page limit.")
-    if not records:
-        raise Unavailable("No regional incident history to verify coverage.")
+    records = incident_pages(where)
     events = pd.DataFrame(records)
     if events.OBJECTID.duplicated().any():
         raise Unavailable("NIFC pages changed during retrieval. Retry.")

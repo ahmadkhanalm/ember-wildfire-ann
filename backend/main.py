@@ -12,6 +12,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.staticfiles import StaticFiles
 
 from .live import router as live_router
+from .manual import router as manual_router
 from .inference import Ensemble, read_json, verify_file
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -166,6 +167,7 @@ def detail(request: Request, cell_id: str, date: DateQuery):
 
 
 app.include_router(live_router)
+app.include_router(manual_router)
 
 dist = ROOT / "frontend/dist"
 if (dist / "index.html").is_file():

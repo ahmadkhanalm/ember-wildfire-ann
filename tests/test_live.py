@@ -80,6 +80,7 @@ class LiveTests(TestCase):
         dry.update(usdm_age_days=15,usdm_none_fraction=1.)
         ages = pd.Series([1,50])
         with patch.object(live,"weather",return_value=weather) as source, \
+             patch.object(live,"snow",return_value=pd.Series(0.,index=weather[1].index)), \
              patch.object(live,"drought",return_value=(cutoff-timedelta(days=8),dry)), \
              patch.object(live,"incidents",return_value=src.fire_features(ages,ages,ages)), \
              patch.object(model,"predict",wraps=model.predict) as predict, \
@@ -88,10 +89,13 @@ class LiveTests(TestCase):
             self.assertEqual(r["date"],str(cutoff+timedelta(days=7)))
             self.assertEqual(r["window_end"],str(cutoff+timedelta(days=13)))
             self.assertNotIn("actual",r)
-            self.assertEqual(len(r["missing"]),27)
-            self.assertTrue(all(k.startswith("daymet_") for k in r["missing"]))
+            self.assertEqual(r["missing"],[])
+            self.assertEqual(len(r["inputs"]),159)
+            self.assertEqual(len(r["proxy_features"]),27)
+            self.assertEqual(r["snow_days"],30)
             self.assertEqual(r["tier"],model.tier(r["prob"]))
-            second = self.client.get("/api/live/cell/CA_-14_9").json()
+            with live.gate:  # A slow network call must not block existing scores.
+                second = self.client.get("/api/live/cell/CA_-14_9").json()
             self.assertTrue(second["cached"])
             self.assertEqual(second["prob"],r["prob"])
             self.assertEqual(predict.call_count,1)
@@ -99,4 +103,50 @@ class LiveTests(TestCase):
             frame = predict.call_args.args[0]
             self.assertEqual(list(frame.columns),model.columns+["cell_id","state"])
             self.assertEqual(frame["weekday"+str((cutoff+timedelta(days=7)).weekday())].iloc[0],1)
+            payload=dict(source="live",date=r["date"],snapshot=r["requested_utc"])
+            path="/api/manual/CA_-14_9"
+            manual = self.client.post(path,json=payload).raise_for_status().json()
+            self.assertAlmostEqual(manual["baseline"],r["prob"],places=6)
+            self.assertEqual(self.client.post(path,json={**payload,"snapshot":"old"}).status_code,409)
+            self.client.get("/api/live/cell/CA_-14_9?refresh=true").raise_for_status()
+            self.assertEqual(source.call_count,2)
         live.cache.clear()
+
+    def test_manual_offline_and_validation(self):
+        path="/api/manual/CA_-14_9"
+        data=dict(source="archive",date="2024-07-15")
+        with patch.object(live,"weather",side_effect=AssertionError("network call")):
+            first=self.client.post(path,json=data).raise_for_status().json()
+            self.assertAlmostEqual(first["prob"],.857017,places=5)
+            self.assertEqual(first["baseline"],first["prob"])
+            original=first["original"]
+            data["conditions"]={**original,"humidity_pct":10,"wind_ms":24}
+            result=self.client.post(path,json=data).raise_for_status().json()
+            self.assertNotEqual(result["baseline"],result["prob"])
+            self.assertEqual(set(result["changed"]),{"humidity_pct","wind_ms"})
+            for bad in ({"wind_ms":-1},{"humidity_pct":105},{"min_c":55},{"prob":1}):
+                data["conditions"]={**original,**bad}
+                self.assertEqual(self.client.post(path,json=data).status_code,422)
+            data["conditions"]=original
+            self.assertEqual(self.client.post(path,json=data).json()["prob"],first["prob"])
+
+    def test_snow_unit_and_missing_day(self):
+        from backend.weather_proxy import SWE, snow_daily, equivalents
+        dates=pd.date_range("2026-10-01",periods=30)
+        hours=pd.date_range(dates[0],periods=720,freq="h")
+        values=[4.]*720
+        values[1]=None
+        payload={"hourly_units":{SWE:"mm"},"utc_offset_seconds":0,
+                 "hourly":{"time":hours.astype(str).tolist(), SWE:values}}
+        series=snow_daily(payload,dates)
+        self.assertTrue(np.isnan(series.iloc[0]))
+        daily=pd.DataFrame(1.,index=dates,columns=list(src.UNITS)).assign(swe=series)
+        fields=equivalents(daily,35.)
+        self.assertEqual(fields["daymet_swe_lag7"],4)
+        self.assertEqual(fields["daymet_swe_mean7"],4)
+        self.assertTrue(np.isnan(fields["daymet_swe_mean30"]))
+        self.assertEqual(fields["daymet_observed_days30"],29)
+        self.assertAlmostEqual(fields["daymet_srad_lag7"]*fields["daymet_dayl_lag7"],1e6)
+        payload["hourly_units"][SWE]="m"
+        with self.assertRaises(ValueError):
+            snow_daily(payload,dates)

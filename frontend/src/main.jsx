@@ -18,6 +18,7 @@ import {
   Download,
   X,
   Radio,
+  SlidersHorizontal,
   Cpu,
   History,
   ChevronDown,
@@ -499,8 +500,15 @@ function Guide({ model, close }) {
           Choose a grid cell and run the model. The server requests recent
           conditions for the selected area. The window starts seven days after
           the latest complete weather day. Gray markers have no current score.
-          Daymet is missing and the incident source differs from training. The
-          historical accuracy does not apply.
+          Daymet values are estimated and the incident source differs from
+          training. The historical accuracy does not apply.
+        </p>
+        <h3>Manual scenarios</h3>
+        <p>
+          Choose a grid cell and an archived window, or use a recent live run
+          for that cell. Edit the weather seven days before the window. The
+          difference is shown in percentage points (pp). The scenario does not
+          change saved data.
         </p>
         <h3>Historical explorer</h3>
         <p>
@@ -531,10 +539,24 @@ function App() {
   const [error, setError] = useState(""),
     [guide, setGuide] = useState(false),
     [playing, setPlaying] = useState(false),
-    [page, setPage] = useState(location.hash === "#live" ? "live" : "map");
+    [page, setPage] = useState(
+      location.hash === "#manual"
+        ? "manual"
+        : location.hash === "#live"
+          ? "live"
+          : "map",
+    );
   useEffect(() => {
     function navigate() {
-      setPage(location.hash === "#live" ? "live" : location.hash === "#model" ? "model" : "map");
+      setPage(
+        location.hash === "#manual"
+          ? "manual"
+          : location.hash === "#live"
+            ? "live"
+            : location.hash === "#model"
+              ? "model"
+              : "map",
+      );
       setPlaying(false);
     }
     navigate();
@@ -610,6 +632,7 @@ function App() {
           {[
             ["map", MapIcon, "Risk explorer"],
             ["live", Radio, "Live forecast"],
+            ["manual", SlidersHorizontal, "Manual"],
             ["model", ChartNoAxesCombined, "Performance"],
           ].map(([key, Icon, label]) => (
             <button
@@ -698,8 +721,15 @@ function App() {
               />
             )}
           </main>
-          {page === "live" && (
-            <Live geo={geo} names={names} initialId={id} model={model} />
+          {(page === "live" || page === "manual") && (
+            <Live
+              manual={page === "manual"}
+              referenceDate={date}
+              geo={geo}
+              names={names}
+              initialId={id}
+              model={model}
+            />
           )}
           {page === "model" && <Performance model={model} />}
         </>

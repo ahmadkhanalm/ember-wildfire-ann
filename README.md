@@ -21,6 +21,12 @@ The first launch installs the locked JavaScript dependencies and builds the fron
 - Choose the start date of a seven-day prediction window or play daily steps. Toggle **Observed** to compare outcomes. Download CSV exports all eligible cells for that window. The CSV probability is a fraction from 0 to 1.
 - **Performance** reports the frozen full test evaluation, independent of the displayed date or bundle.
 
+## Manual scenarios
+
+Open [Manual](http://127.0.0.1:8765/#manual) and choose a grid cell. The archived baseline works offline. Pick an eligible window start, edit maximum and minimum temperature, humidity, wind speed, precipitation or solar energy, then click **Run scenario**. To use current conditions, first run **Live forecast**, then select **Manual** for that same cell. The live snapshot must still be valid.
+
+Both scores use the original five networks. The override is for the final input day only. Each affected 7-day or 30-day mean changes by the daily difference divided by the window length. For temperature or humidity changes the scenario uses a midpoint shift for average temperature and estimates dew point and vapour pressure from mean temperature and humidity. It keeps terrain, prior incident counts, drought and other context fixed. Reset discards edits. A score difference is a model response to the scenario, not evidence of causality.
+
 ## Experimental live forecast
 
 Open [Live forecast](http://127.0.0.1:8765/#live), select one of 805 markers and click **Run live forecast**. Gray markers are unscored. First requests can take a minute or longer. Local inference requires internet access for recent inputs. Requests share the selected grid coordinates or regional query bounds with the relevant data providers. Scores are cached in memory for up to three hours or midnight UTC, whichever comes first. Weekly drought summaries are cached by valid date under the ignored data/cache directory.
@@ -34,7 +40,22 @@ The forecast covers seven days starting seven days after the last complete UTC w
 | [US Drought Monitor](https://droughtmonitor.unl.edu/DmData/GISData.aspx) | Classifies the original 20 km sample points against weekly polygons. Uses the training publication lag and four-week severity change. |
 | [NIFC WFIGS](https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Incident_Locations/FeatureServer/0) | Uses reported wildfire discovery dates in UTC, initial coordinates, state and the original regional grid projections. Reporting coverage and definitions differ from the training archive. Zero means no matching report. |
 | Static context | Original terrain, land cover and pre-2016 seasonal priors. Calendar features use the future window start. |
-| Daymet | The live pipeline marks the source unavailable. The 27 missing measurements use the original training medians and missing-value handling. The UI lists any additional missing fields. |
+| [Daymet](https://daymet.ornl.gov/overview) replacements | The nine daily quantities feed single-day, 7-day and 30-day summaries. POWER supplies minimum and maximum temperatures and precipitation. Dew point supplies estimated vapour pressure and, with temperatures, the vapour pressure deficit. Daylight comes from solar geometry. Solar energy divided by daylight duration gives mean daytime flux. These estimates differ from the original 1 km product. |
+| [ECMWF IFS via Open-Meteo](https://open-meteo.com/en/docs/ecmwf-api) | Mean of 24 hourly snow water equivalent values in mm per UTC day, numerically equivalent to kg/m². Missing hours invalidate the affected day and its rolling windows. Physical snow depth is never substituted. |
+
+**Input details** includes a downloadable JSON file with the 159 raw model inputs, estimated field names, missing fields, dates, cached status and the comparison score using the original missing-Daymet treatment. The Daymet availability indicators describe the replacement series in this mode. A null value goes through the frozen model's median and missing-indicator logic. **Refresh live data** bypasses the three-hour score cache. Dated drought maps remain cached. WFIGS uses smaller ordered pages, a count check and retries. If the service fails, use Manual with archived conditions.
+
+### Historical replacement check
+
+Run `python -m tools.proxy_check` with the full bundle. A paired check on 845,240 rows with 30 contiguous days of required POWER inputs yielded the following results. All other features and the decision threshold stayed fixed.
+
+| Weather treatment | Accuracy | Recall | Precision | Brier score |
+| --- | ---: | ---: | ---: | ---: |
+| All 27 missing | 83.23% | 82.61% | 72.23% | 0.1137 |
+| 24 estimates, snow missing | 84.19% | 80.17% | 75.15% | 0.1075 |
+| Original historical features | 84.61% | 76.05% | 78.23% | 0.1064 |
+
+The 24 estimates improved accuracy by 0.96 percentage points and lowered recall by 2.44 points against the missing-input baseline. The historical ECMWF requests returned no usable snow data for the 2024 sample. This comparison does not validate the three live snow fields, solar fallback, contemporary fire records or future performance. The script also reports a diagnostic with original archived snow and completeness indicators. No parameters were fitted.
 
 **The live score is experimental.** It has no verified 2026 accuracy or calibration and must not be used for emergency decisions. Withholding Daymet alone on the 868,585 historical test rows changed accuracy from 84.70% to 83.36% and recall from 75.83% to 82.41%. That diagnostic keeps the original historical fire and weather inputs for all other features. It cannot estimate the combined impact of the new data sources.
 
@@ -60,6 +81,8 @@ For each 160 km grid cell, the target is at least one reported discovery on days
 Adjacent weeks overlap. A single event can affect multiple windows. Reporting coverage varies, and a negative label indicates no eligible recorded discovery. The scores measure historical performance. The live tab uses different inputs, and the benchmark applies only to historical replay.
 
 ## Verification
+
+With the app running, Chrome and Python Playwright installed, use `python tests/manual_browser.py` for an offline check and `python tests/manual_browser.py --live` to exercise a New Mexico forecast followed by a manual scenario.
 
 ```powershell
 python -m unittest discover -s tests -v

@@ -11,10 +11,19 @@ import {
   Info,
   CalendarDays,
 } from "lucide-react";
+import Manual from "./Manual";
 import MapView from "./MapView";
 import { read, coord, range, short, probability, percent } from "./shared";
 
-export default function Live({ geo, names, initialId, model }) {
+export default function Live({
+  geo,
+  names,
+  initialId,
+  model,
+  manual,
+  referenceDate,
+}) {
+  const [simulation, setSimulation] = useState(null);
   const [grid, setGrid] = useState([]),
     [id, select] = useState(initialId);
   const [result, setResult] = useState(null),
@@ -37,16 +46,21 @@ export default function Live({ geo, names, initialId, model }) {
     );
     return () => clearInterval(timer);
   }, [pending]);
-  async function forecast() {
+  async function forecast(refresh = false) {
     const now = Date.now();
     setClock(now);
     setPending({ id, time: now });
     setError("");
     setResult(null);
     try {
-      const response = await fetch("/api/live/cell/" + encodeURIComponent(id), {
-        cache: "no-store",
-      });
+      const response = await fetch(
+        "/api/live/cell/" +
+          encodeURIComponent(id) +
+          (refresh ? "?refresh=true" : ""),
+        {
+          cache: "no-store",
+        },
+      );
       const body = await response.json();
       if (!response.ok) throw Error(body.detail || "No forecast available.");
       setClock(Date.now());
@@ -62,8 +76,13 @@ export default function Live({ geo, names, initialId, model }) {
   const expired = result && clock >= Date.parse(result.expires_utc);
   const currentScore = result?.id === id && !expired ? result : null;
   const current = grid.find((c) => c.id === id);
+  const displayed = manual
+    ? simulation?.id === id
+      ? simulation
+      : null
+    : currentScore;
   const points = grid.map((c) =>
-    c.id === currentScore?.id ? { ...c, ...currentScore } : c,
+    c.id === displayed?.id ? { ...c, ...displayed } : c,
   );
   const s = currentScore,
     weather = s?.weather;
@@ -77,21 +96,37 @@ export default function Live({ geo, names, initialId, model }) {
           cells={points}
           current={current}
           live
+          manual={manual}
           onPick={(c) => {
             select(c.id);
+            setSimulation(null);
             setError("");
           }}
         />
         <div className="timeline liveTimeline">
           <CalendarDays size={21} />
           <div>
-            <small>{s ? "Forecast window" : "Seven-day outlook"}</small>
-            <strong>{s ? range(s.date) : "Select a cell to forecast"}</strong>
+            <small>
+              {manual
+                ? "Manual scenario"
+                : s
+                  ? "Forecast window"
+                  : "Seven-day outlook"}
+            </small>
+            <strong>
+              {displayed
+                ? range(displayed.date)
+                : manual
+                  ? "Edit weather to compare"
+                  : "Select a cell to forecast"}
+            </strong>
           </div>
           <div className="liveExplanation">
-            {s
-              ? "Inputs through " + short(s.input_end, true) + " UTC"
-              : "The forecast starts seven days after the last complete weather day."}
+            {manual
+              ? "Changes stay in this scenario only."
+              : s
+                ? "Inputs through " + short(s.input_end, true) + " UTC"
+                : "The forecast starts seven days after the last complete weather day."}
           </div>
         </div>
       </div>
@@ -107,11 +142,11 @@ export default function Live({ geo, names, initialId, model }) {
           <div className="meta">
             {coord(current)} · {id}
           </div>
-          {!s && (
+          {!manual && !s && (
             <button
               className="runForecast"
               disabled={!!pending}
-              onClick={forecast}
+              onClick={() => forecast()}
             >
               {pending ? (
                 <LoaderCircle className="spinning" size={17} />
@@ -128,12 +163,21 @@ export default function Live({ geo, names, initialId, model }) {
               {!pending && <ArrowRight size={17} />}
             </button>
           )}
-          {error && <p role="alert">{error}</p>}
-          {expired && result?.id === id && (
+          {!manual && error && <p role="alert">{error}</p>}
+          {!manual && expired && result?.id === id && (
             <p>Inputs expired. Run again for a fresh forecast.</p>
           )}
         </section>
-        {s ? (
+        {manual ? (
+          <Manual
+            key={id + (s?.requested_utc || "")}
+            cell={current}
+            live={s}
+            model={model}
+            referenceDate={referenceDate}
+            onScore={setSimulation}
+          />
+        ) : s ? (
           <>
             <section>
               <div className="row">
@@ -203,7 +247,20 @@ export default function Live({ geo, names, initialId, model }) {
               </div>
             </section>
             <section className="feeds">
-              <h3>Source coverage</h3>
+              <div className="row">
+                <h3>Input sources</h3>
+                <button className="restore" onClick={() => forecast(true)}>
+                  Refresh live data
+                </button>
+              </div>
+              <div className="row">
+                <span>Daymet equivalents</span>
+                <b>{s.proxy_features.length} of 27</b>
+              </div>
+              <div className="row">
+                <span>ECMWF snow water</span>
+                <b>{s.snow_days} days</b>
+              </div>
               <div className="row">
                 <span>USDM drought · {short(s.drought_date)}</span>
                 <b>{percent(s.drought_fraction)} D1+</b>
@@ -238,7 +295,37 @@ export default function Live({ geo, names, initialId, model }) {
                   {s.requested_utc.slice(11, 16)} UTC. Cached for up to three
                   hours.
                 </p>
-                <small>Missing values use training medians</small>
+                <p>
+                  Temperature, precipitation and dew point come from NASA POWER.
+                  Solar radiation and daylight determine the estimated daytime
+                  flux.{" "}
+                  <a
+                    href="https://open-meteo.com/en/docs/ecmwf-api"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    ECMWF via Open-Meteo
+                  </a>{" "}
+                  provides snow water equivalent. Land cover, terrain and
+                  historical seasonal rates stay fixed.
+                </p>
+                <p>
+                  Same inputs with the earlier missing Daymet treatment:{" "}
+                  {probability(s.imputed_baseline)}. A score change does not
+                  establish improved accuracy.
+                </p>
+                {s.missing.length > 0 && (
+                  <small>Missing values use training medians</small>
+                )}
+                <a
+                  download={"Ember-inputs-" + id + "-" + s.date + ".json"}
+                  href={
+                    "data:application/json;charset=utf-8," +
+                    encodeURIComponent(JSON.stringify(s, null, 2))
+                  }
+                >
+                  Download all 159 inputs
+                </a>
                 <ul>
                   {s.missing.map((n) => (
                     <li key={n}>{n}</li>
@@ -273,7 +360,7 @@ export default function Live({ geo, names, initialId, model }) {
           <div>
             <h3>Research use only</h3>
             <p>
-              Live accuracy is unknown. Daymet inputs are unavailable and WFIGS
+              Live accuracy is unknown. Daymet values are estimated and WFIGS
               reports differ from the training records. Do not use for emergency
               decisions.
             </p>

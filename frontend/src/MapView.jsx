@@ -175,6 +175,7 @@ export default function MapView({
   current,
   onPick,
   live = false,
+  manual = false,
 }) {
   const [zone, setZone] = useState(region(current)),
     [view, setView] = useState(reset),
@@ -209,6 +210,13 @@ export default function MapView({
     [cells, zone],
   );
   const active = points.find((c) => c.id === current.id);
+  const priorScale = useRef(scale);
+  useLayoutEffect(() => {
+    const ratio = scale / priorScale.current;
+    priorScale.current = scale;
+    if (ratio !== 1)
+      setView((v) => ({ ...v, x: v.x * ratio, y: v.y * ratio }));
+  }, [scale]);
   useLayoutEffect(() => {
     const ro = new ResizeObserver(([e]) =>
       resize([e.contentRect.width, e.contentRect.height]),
@@ -449,7 +457,7 @@ export default function MapView({
         <SearchBox live={live} cells={cells} names={names} onPick={pick} />
         {live ? (
           <span className="liveBadge floating">
-            <i /> Live inputs
+            <i /> {manual ? "Manual scenario" : "Live inputs"}
           </span>
         ) : (
           <div className="modes floating">
