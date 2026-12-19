@@ -11,18 +11,17 @@ import webbrowser
 from urllib.request import urlopen
 import json
 
-import uvicorn
-
 ROOT = Path(__file__).resolve().parent
 FRONT = ROOT / "frontend"
 HOST = "127.0.0.1"
 
 
-def build():
+def build(*, clean_install=False):
+    """Install the exact npm tree on setup. Reuse it for local UI edits."""
     npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
     if not npm:
         raise SystemExit("Install Node.js 22.12+ or 24 LTS to build the frontend.")
-    if not (FRONT / "node_modules/vite").exists():
+    if clean_install or not (FRONT / "node_modules/vite").exists():
         subprocess.run([npm, "ci", "--prefer-offline", "--no-audit"], cwd=FRONT, check=True)
     subprocess.run([npm, "run", "build"], cwd=FRONT, check=True)
 
@@ -44,6 +43,11 @@ def show(url):
 
 
 if __name__ == "__main__":
+    # Keep build() importable by setup_local.py before dependencies exist.
+    try:
+        import uvicorn
+    except ModuleNotFoundError as exc:
+        raise SystemExit("Run python setup_local.py and start Ember with the .venv interpreter.") from exc
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--build", action="store_true", help="Rebuild the web interface")
@@ -54,6 +58,8 @@ if __name__ == "__main__":
         if not sock.connect_ex((HOST, args.port)):
             if not ready(url):
                 raise SystemExit(f"Port {args.port} is in use. Try python run.py --port 8787")
+            if args.build:
+                raise SystemExit("Stop the running Ember process before rebuilding, or choose another port.")
             if args.open:
                 webbrowser.open(url)
             print("Ember is already running at", url)

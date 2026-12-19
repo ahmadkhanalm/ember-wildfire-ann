@@ -10,3 +10,10 @@ __pycache__/
 .DS_Store
 .tmp/
 data/cache/
+data/.prepare-*/
+research/data/
+research/reports/
+research/pbl_v2/data/
+research/pbl_v2/audit_v3/
+research/pbl_v2/runs/
+research/pbl_v2/results*/

@@ -70,6 +70,7 @@ def meteorology(df):
 
 
 def compose(cell, priors, start, daily, dry, fires, columns):
+    """Join sources by cell and preserve the exact feature order used in training."""
     values = {k: v for k,v in cell.items() if k.startswith(("lc_", "terrain_", "raster_"))}
     angle = 2 * np.pi * start.timetuple().tm_yday / 365.25
     normal = start.replace(year=2001, day=28 if (start.month,start.day)==(2,29) else start.day)
@@ -128,6 +129,8 @@ def compute(archive, cell, now, job):
     frame = compose(cell, priors, start, daily, dry, fires, archive.model.columns)
     if frame.isna().sum().sum()>36 or frame.power_observed_days30.iloc[0] < 20:
         raise Unavailable("Too few complete weather inputs. Forecast withheld.")
+    # Score the previous missing-Daymet treatment alongside the replacements.
+    # Both rows share the same input cutoff, cell, weather and incident records.
     baseline = frame.copy()
     replacement = equivalents(daily.assign(swe=water), cell.latitude)
     for name, value in replacement.items():

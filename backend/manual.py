@@ -37,6 +37,7 @@ KEYS = dict(temp_c="T2M_MAX", min_c="power_T2M_MIN", humidity_pct="RH2M",
 
 
 def get_frame(archive, cell_id, scenario):
+    """Resolve the baseline on the server so clients cannot supply arbitrary features."""
     if scenario.source == "live":
         entry = cache.get(cell_id)
         if (not entry or entry[1]["requested_utc"] != scenario.snapshot

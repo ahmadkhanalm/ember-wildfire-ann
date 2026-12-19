@@ -88,6 +88,7 @@ export default function Manual({ cell, live, model, referenceDate, onScore }) {
   function run(e) {
     e.preventDefault();
     const defaults = initial(base);
+    // Restore unedited inputs at full precision instead of scoring rounded display values.
     const conditions = Object.fromEntries(
       fields.map(([k]) => [
         k,

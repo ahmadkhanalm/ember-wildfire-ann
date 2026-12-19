@@ -59,6 +59,7 @@ class WeeklyNetwork(nn.Module):
 
 
 def preprocess(x: np.ndarray, prep: dict) -> np.ndarray:
+    """Replay training transforms in order, including the original missing mask."""
     missing = np.isnan(x)
     filled = np.where(missing, prep["med"], x)
     clipped = np.clip(filled, prep["lo"], prep["hi"])
@@ -106,6 +107,8 @@ class Ensemble:
             y = net(torch.from_numpy(preprocess(x, prep)),
                     torch.from_numpy(ci), torch.from_numpy(si))
             outputs.append(y.numpy())
+        # The 2021 calibration was fitted on the logit of the ensemble mean.
+        # Calibrating each seed first would change the released probabilities.
         raw = np.clip(np.mean(outputs, axis=0), 1e-6, 1 - 1e-6)
         logits = np.log(raw / (1 - raw))
         calibrated = 1 / (1 + np.exp(-(self.coef * logits + self.intercept)))

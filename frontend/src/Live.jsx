@@ -2,10 +2,6 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   Radio,
   MapPin,
-  Thermometer,
-  Droplets,
-  CloudRain,
-  Wind,
   ArrowRight,
   LoaderCircle,
   Info,
@@ -15,7 +11,7 @@ import {
   RotateCw,
 } from "lucide-react";
 import Manual from "./Manual";
-import Risk from "./Risk";
+import { Score, Weather } from "./Readouts";
 import MapView from "./MapView";
 import { read, coord, range, short, probability, percent } from "./shared";
 
@@ -107,6 +103,7 @@ export default function Live({
     };
   }, [pending]);
   async function forecast(refresh = false) {
+    // Each request owns its result. Ignore late responses after a cell change or cancellation.
     if (request.current) return;
     const controller = new AbortController();
     request.current = controller;
@@ -297,34 +294,7 @@ export default function Live({
                   {s.requested_utc.slice(11, 16)} UTC
                 </small>
               </div>
-              <div className="prob">
-                <strong>
-                  {probability(s.prob).slice(0, -1)}
-                  <span>%</span>
-                </strong>
-                <Risk tier={s.tier} />
-              </div>
-              <div
-                className="scale"
-                style={{
-                  gridTemplateColumns:
-                    model.watch_band[0] +
-                    "fr " +
-                    (model.watch_band[1] - model.watch_band[0]) +
-                    "fr " +
-                    (1 - model.watch_band[1]) +
-                    "fr",
-                }}
-              >
-                <div />
-                <div />
-                <div />
-                <b style={{ left: percent(s.prob) }} />
-              </div>
-              <div className="row ticks">
-                <span>0%</span>
-                <span>100%</span>
-              </div>
+              <Score score={s.prob} tier={s.tier} band={model.watch_band} />
               <small>At least one reported discovery · {range(s.date)}</small>
               <div className={"quality" + (s.missing.length ? " partial" : "")}>
                 <strong>
@@ -342,22 +312,7 @@ export default function Live({
                 <h3>NASA POWER</h3>
                 <span className="muted">{short(s.input_end, true)}</span>
               </div>
-              <div className="weather">
-                {[
-                  [Thermometer, "Max temp", weather.temp_c, "°C"],
-                  [Wind, "Wind speed", weather.wind_ms, " m/s"],
-                  [Droplets, "Humidity", weather.humidity_pct, "%"],
-                  [CloudRain, "Precipitation", weather.precip_mm, " mm"],
-                ].map(([Icon, label, value, unit]) => (
-                  <div key={label}>
-                    <Icon />
-                    <div>
-                      <small>{label}</small>
-                      <b>{value.toFixed(1) + unit}</b>
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <Weather weather={weather} />
               <small className="coverage">
                 30 UTC days · {short(s.input_start)} –{" "}
                 {short(s.input_end, true)} · {s.weather_age_days}{" "}

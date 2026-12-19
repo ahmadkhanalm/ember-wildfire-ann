@@ -1,12 +1,13 @@
-# Python 3.11. Install the CPU build of PyTorch for local inference.
+# Python 3.11. Use CPU wheels on Windows/Linux and the native macOS wheel.
 --extra-index-url https://download.pytorch.org/whl/cpu
-torch==2.12.0+cpu
+torch==2.12.0+cpu ; sys_platform != "darwin"
+torch==2.12.0 ; sys_platform == "darwin"
 numpy==2.4.6
 pandas==2.3.3
 pyarrow==24.0.0
 fastapi==0.136.1
 uvicorn==0.48.0
-httpx>=0.28,<1
+httpx==0.28.1
 shapely==2.2.0
 pyproj==3.7.2
 pyshp==2.3.1
