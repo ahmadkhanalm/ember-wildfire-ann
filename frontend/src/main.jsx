@@ -20,6 +20,8 @@ import {
   Radio,
   SlidersHorizontal,
   Cpu,
+  Unplug,
+  LoaderCircle,
   History,
   ChevronDown,
 } from "lucide-react";
@@ -28,6 +30,7 @@ import "@fontsource-variable/manrope";
 import "./style.css";
 import Live from "./Live";
 import MapView from "./MapView";
+import Risk from "./Risk";
 import {
   percent,
   probability,
@@ -209,14 +212,7 @@ function Panel({ c, detail, data, name, guide, model }) {
             {probability(p).slice(0, -1)}
             <span>%</span>
           </strong>
-          <span className={"tag " + tier}>
-            <i />
-            {tier === "HIGH"
-              ? "High risk"
-              : tier === "LOW"
-                ? "Low risk"
-                : "Watch"}
-          </span>
+          <Risk tier={tier} />
         </div>
         <div
           className="scale"
@@ -490,11 +486,24 @@ function Guide({ model, close }) {
           fire counts.
         </p>
         <h3>Risk levels</h3>
-        <p>
-          Low is below {percent(model.watch_band[0], 2)}. High starts at{" "}
-          {percent(model.watch_band[1], 2)}. Watch covers the values in between.
-          Low still carries risk.
-        </p>
+        <dl className="riskKey">
+          <dt>
+            <Risk tier="LOW" />
+          </dt>
+          <dd>Below {percent(model.watch_band[0], 2)}</dd>
+          <dt>
+            <Risk tier="WATCH" />
+          </dt>
+          <dd>
+            {percent(model.watch_band[0], 2)} to below{" "}
+            {percent(model.watch_band[1], 2)}
+          </dd>
+          <dt>
+            <Risk tier="HIGH" />
+          </dt>
+          <dd>{percent(model.watch_band[1], 2)} and above</dd>
+        </dl>
+        <small>Low still carries risk.</small>
         <h3>Live forecast</h3>
         <p>
           Choose a grid cell and run the model. The server requests recent
@@ -653,15 +662,13 @@ function App() {
         </nav>
         <span className="version">Weekly ANN v3</span>
         <div className="status">
-          <i
-            style={{
-              background: visibleError
-                ? "#b93d17"
-                : busy
-                  ? "#d78813"
-                  : undefined,
-            }}
-          />
+          {visibleError ? (
+            <Unplug size={16} color="#b93d17" aria-hidden="true" />
+          ) : busy ? (
+            <LoaderCircle size={16} className="spinning" aria-hidden="true" />
+          ) : (
+            <Cpu size={16} color="#167960" aria-hidden="true" />
+          )}
           {visibleError
             ? "Disconnected"
             : busy

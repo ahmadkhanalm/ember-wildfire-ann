@@ -15,6 +15,7 @@ import {
   RotateCw,
 } from "lucide-react";
 import Manual from "./Manual";
+import Risk from "./Risk";
 import MapView from "./MapView";
 import { read, coord, range, short, probability, percent } from "./shared";
 
@@ -301,14 +302,7 @@ export default function Live({
                   {probability(s.prob).slice(0, -1)}
                   <span>%</span>
                 </strong>
-                <span className={"tag " + s.tier}>
-                  <i />
-                  {s.tier === "HIGH"
-                    ? "High risk"
-                    : s.tier === "LOW"
-                      ? "Low risk"
-                      : "Watch"}
-                </span>
+                <Risk tier={s.tier} />
               </div>
               <div
                 className="scale"

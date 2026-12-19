@@ -15,7 +15,13 @@ import {
   MapPin,
   X,
   Globe2,
+  Radio,
+  SlidersHorizontal,
+  History,
+  ChartSpline,
+  CircleDashed,
 } from "lucide-react";
+import { RiskIcon } from "./Risk";
 import { region, colors, titles, coord, probability } from "./shared";
 
 const W = 1600,
@@ -214,8 +220,7 @@ export default function MapView({
   useLayoutEffect(() => {
     const ratio = scale / priorScale.current;
     priorScale.current = scale;
-    if (ratio !== 1)
-      setView((v) => ({ ...v, x: v.x * ratio, y: v.y * ratio }));
+    if (ratio !== 1) setView((v) => ({ ...v, x: v.x * ratio, y: v.y * ratio }));
   }, [scale]);
   useLayoutEffect(() => {
     const ro = new ResizeObserver(([e]) =>
@@ -457,7 +462,12 @@ export default function MapView({
         <SearchBox live={live} cells={cells} names={names} onPick={pick} />
         {live ? (
           <span className="liveBadge floating">
-            <i /> {manual ? "Manual scenario" : "Live inputs"}
+            {manual ? (
+              <SlidersHorizontal size={16} aria-hidden="true" />
+            ) : (
+              <Radio size={17} aria-hidden="true" />
+            )}
+            {manual ? "Manual scenario" : "Live inputs"}
           </span>
         ) : (
           <div className="modes floating">
@@ -470,6 +480,11 @@ export default function MapView({
                   setHover(null);
                 }}
               >
+                {m === "Risk" ? (
+                  <ChartSpline size={16} aria-hidden="true" />
+                ) : (
+                  <History size={16} aria-hidden="true" />
+                )}
                 {m === "Risk" ? "Predicted" : "Observed"}
               </button>
             ))}
@@ -506,7 +521,13 @@ export default function MapView({
           {!live && <b>{observed ? "Discovery" : "Risk level"}</b>}
           {Object.entries(line).map(([l, color]) => (
             <span key={l}>
-              <i style={{ background: color }} />
+              {observed ? (
+                <i style={{ background: color }} aria-hidden="true" />
+              ) : l === "Unscored" ? (
+                <CircleDashed size={14} color={color} aria-hidden="true" />
+              ) : (
+                <RiskIcon tier={l.toUpperCase()} size={16} />
+              )}
               {l}
             </span>
           ))}

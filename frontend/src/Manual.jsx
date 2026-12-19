@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ArrowRight, RotateCcw, SlidersHorizontal } from "lucide-react";
+import Risk from "./Risk";
 import { probability, short, range } from "./shared";
 
 const fields = [
@@ -202,7 +203,7 @@ export default function Manual({ cell, live, model, referenceDate, onScore }) {
           </div>
           {result && (
             <div className="row">
-              <span className={"tag " + result.tier}>{result.tier}</span>
+              <Risk tier={result.tier} />
               <small>{result.changed.length} of 6 inputs changed</small>
             </div>
           )}
